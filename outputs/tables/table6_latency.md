@@ -1,0 +1,3 @@
+| run       |   multi_agent_decision__n |   multi_agent_decision__mean_ms |   multi_agent_decision__p95_ms |   coordinator_aggregate__n |   coordinator_aggregate__mean_ms |   coordinator_aggregate__p95_ms |
+|:----------|--------------------------:|--------------------------------:|-------------------------------:|---------------------------:|---------------------------------:|--------------------------------:|
+| elm_ma_h5 |                     24174 |                         27.1029 |                        80.0381 |                      24174 |                        0.0936301 |                          0.1737 |

@@ -1,0 +1,23 @@
+| run             |   high_conflict_dir_acc |   high_conflict_cr |   high_conflict_mdd |   high_conflict_count |
+|:----------------|------------------------:|-------------------:|--------------------:|----------------------:|
+| elm_ma_h5       |                0.420635 |            4.26108 |             0.10386 |                  1008 |
+| nan             |              nan        |          nan       |           nan       |                   nan |
+| nan             |              nan        |          nan       |           nan       |                   nan |
+| nan             |              nan        |          nan       |           nan       |                   nan |
+| lightgbm_h10_s1 |              nan        |          nan       |           nan       |                   nan |
+| lightgbm_h10_s2 |              nan        |          nan       |           nan       |                   nan |
+| lightgbm_h10_s3 |              nan        |          nan       |           nan       |                   nan |
+| lightgbm_h1_s1  |              nan        |          nan       |           nan       |                   nan |
+| lightgbm_h1_s2  |              nan        |          nan       |           nan       |                   nan |
+| lightgbm_h1_s3  |              nan        |          nan       |           nan       |                   nan |
+| lightgbm_h3_s1  |              nan        |          nan       |           nan       |                   nan |
+| lightgbm_h3_s2  |              nan        |          nan       |           nan       |                   nan |
+| lightgbm_h3_s3  |              nan        |          nan       |           nan       |                   nan |
+| lightgbm_h5_s1  |              nan        |          nan       |           nan       |                   nan |
+| lightgbm_h5_s2  |              nan        |          nan       |           nan       |                   nan |
+| lightgbm_h5_s3  |              nan        |          nan       |           nan       |                   nan |
+| nan             |              nan        |          nan       |           nan       |                   nan |
+| nan             |              nan        |          nan       |           nan       |                   nan |
+| elm_ma_h5       |              nan        |          nan       |           nan       |                   nan |
+| nan             |              nan        |          nan       |           nan       |                   nan |
+| nan             |              nan        |          nan       |           nan       |                   nan |

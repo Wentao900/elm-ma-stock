@@ -1,0 +1,22 @@
+# V3 LLM-structuring quality evaluation (spec §16.3).
+# Consumed by scripts/12_evaluate_llm_quality.py.
+
+paths:
+  predicted: "data/events/event_table_llm.parquet"
+  gold:      "data/events/event_table_gold.parquet"    # hand-labelled subset
+  output_dir: "outputs/metrics"
+
+# Subset of fields to evaluate. Missing fields are silently skipped.
+fields:
+  categorical:
+    - event_type
+    - impact_direction
+    - impact_horizon
+    - sentiment
+  numeric:
+    - relevance_score
+    - importance_score
+    - confidence
+
+# Minimum number of overlapping rows before reporting (avoid noisy stats).
+min_overlap: 30

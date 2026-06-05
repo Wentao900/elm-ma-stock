@@ -1,0 +1,127 @@
+# Ablation variants required by spec §8.1.
+# Each entry toggles components on/off; the runner reads this list.
+
+variants:
+  - name: "numeric_only"
+    description: "Only price/technical features; no event, no memory, no risk."
+    use_event: false
+    use_memory: false
+    use_risk: false
+    use_conflict_penalty: false
+  - name: "raw_news_fusion"
+    description: "Concatenate raw news count/sentiment without LLM structuring."
+    use_event: false
+    use_memory: false
+    use_risk: false
+    use_conflict_penalty: false
+    use_raw_news: true
+  - name: "rule_event"
+    description: "Rule-based structured events only."
+    use_event: true
+    use_memory: false
+    use_risk: false
+    use_conflict_penalty: false
+    event_source: "rule"
+  - name: "llm_event"
+    description: "LLM-structured events only."
+    use_event: true
+    use_memory: false
+    use_risk: false
+    use_conflict_penalty: false
+    event_source: "llm"
+  - name: "single_agent"
+    description: "Single ELM agent (concatenated evidence, no coordinator)."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: false
+    coordinator: "single"
+  - name: "multi_agent_vote"
+    description: "Multi-agent simple majority vote."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: false
+    coordinator: "vote"
+  - name: "full_elm_ma"
+    description: "Full ELM-MA: conflict-aware + risk-constrained."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: true
+    coordinator: "conflict_aware"
+  - name: "no_numerical"
+    description: "Remove numerical agent."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: true
+    drop_agent: "numerical"
+  - name: "no_event"
+    description: "Remove event agent."
+    use_event: false
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: true
+  - name: "no_memory"
+    description: "Remove memory-lag agent."
+    use_event: true
+    use_memory: false
+    use_risk: true
+    use_conflict_penalty: true
+  - name: "no_risk"
+    description: "Remove risk agent."
+    use_event: true
+    use_memory: true
+    use_risk: false
+    use_conflict_penalty: true
+  - name: "no_conflict_penalty"
+    description: "Coordinator without conflict penalty."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: false
+  - name: "no_llm_confidence"
+    description: "Ignore LLM confidence (set to 1)."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: true
+    ignore_llm_confidence: true
+  - name: "no_horizon_prior"
+    description: "Ignore LLM impact_horizon."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: true
+    ignore_impact_horizon: true
+
+  # ---- V3 additions (spec §16.3) -----------------------------------------------
+  - name: "multi_horizon_joint"
+    description: "Full ELM-MA with multi-horizon blended numerical input."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: true
+    numerical_backbone: "multi_horizon"
+    blend_horizons: [1, 3, 5, 10]
+
+  - name: "long_only_portfolio"
+    description: "Full ELM-MA, evaluated long-only at portfolio level."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: true
+    portfolio_mode: "long_only"
+
+  - name: "sector_neutral_portfolio"
+    description: "Full ELM-MA, portfolio with sector caps (sector-neutral-ish)."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: true
+    portfolio_mode: "long_short"
+    enforce_sector_caps: true
+
+horizons: [1, 3, 5, 10]
+seeds: [1, 2, 3]

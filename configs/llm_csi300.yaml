@@ -1,0 +1,25 @@
+provider: "openai_compatible"
+base_url_env: "LLM_BASE_URL"
+api_key_env:  "LLM_API_KEY"
+model_env:    "LLM_MODEL"
+default_model: "deepseek-chat"
+
+temperature: 0.0
+max_tokens: 1024
+request_timeout: 60
+max_retries: 3
+retry_backoff: 2.0
+
+cache_path: "data/cache/csi300/llm_event_structured.jsonl"
+error_log:  "data/cache/csi300/llm_errors.jsonl"
+
+response_format: "json_object"
+allow_rule_fallback: true
+max_workers: 12
+
+# Title-keyword fast path for cninfo — skips ~60% of LLM calls (see cninfo_fast_structurer.py).
+hybrid_cninfo_rules: true
+
+prompt:
+  system_role: "You are a meticulous financial event extractor."
+  language: "zh"

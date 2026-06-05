@@ -1,0 +1,31 @@
+# CSI300 full-universe cninfo announcement fetch (resumable).
+# Intended for PERSONAL RESEARCH use only.
+
+paths:
+  output:       "data/raw/news_csi300/news_raw.parquet"
+  raw_dir:      "data/raw/news_csi300"
+  symbols_dir:  "data/raw/news_csi300/by_symbol"
+  checkpoint:   "data/cache/csi300/news_fetch_checkpoint.json"
+  log_path:     "data/cache/csi300/news_fetch.log"
+
+sleep_seconds: 1.0
+
+# Point-in-time CSI300 membership window (symbol list).
+universe:
+  mode: "csi300"
+  membership_start: "2015-01-01"
+  membership_end:   "2024-12-31"
+  history_cache:    "data/raw/index/csi300_history.csv"
+
+backends:
+  cninfo_announcements:
+    enabled: true
+    start:   "2020-01-01"
+    end:     "2024-12-31"
+    max_per_symbol: 1000
+
+  eastmoney_news:
+    enabled: false
+
+  cls_telegram:
+    enabled: false

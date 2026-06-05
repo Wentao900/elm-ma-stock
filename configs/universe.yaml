@@ -1,0 +1,56 @@
+# V3 universe + 行业分组 (spec §16.3).
+# 行业代码沿用申万一级行业的中文简称。
+# 添加 / 修改时请同步更新 data.yaml 的 universe 字段 (作为子集)。
+
+sectors:
+  consumer_staples:        # 食品饮料
+    - { symbol: "600519", name: "贵州茅台" }
+    - { symbol: "000858", name: "五粮液"   }
+    - { symbol: "603288", name: "海天味业" }
+
+  banking:                 # 银行
+    - { symbol: "000001", name: "平安银行" }
+    - { symbol: "601398", name: "工商银行" }
+    - { symbol: "601288", name: "农业银行" }
+
+  insurance:               # 保险
+    - { symbol: "601318", name: "中国平安" }
+    - { symbol: "601628", name: "中国人寿" }
+
+  appliance:               # 家用电器
+    - { symbol: "000333", name: "美的集团" }
+    - { symbol: "000651", name: "格力电器" }
+    - { symbol: "600690", name: "海尔智家" }
+
+  new_energy:              # 电力设备 (锂电 / 光伏)
+    - { symbol: "300750", name: "宁德时代" }
+    - { symbol: "002594", name: "比亚迪"   }
+    - { symbol: "601012", name: "隆基绿能" }
+
+  semiconductor:           # 电子 / 半导体
+    - { symbol: "603501", name: "韦尔股份" }
+    - { symbol: "002371", name: "北方华创" }
+
+  internet:                # 计算机 / 软件
+    - { symbol: "002230", name: "科大讯飞" }
+
+# 默认全部启用;通过 active_sectors 字段裁剪
+active_sectors:
+  - consumer_staples
+  - banking
+  - insurance
+  - appliance
+  - new_energy
+  - semiconductor
+  - internet
+
+# 行业敞口约束 (用于组合回测) — 任一行业绝对仓位上限 (占组合总仓位的比例)
+sector_exposure_caps:
+  default: 0.35
+  banking: 0.50         # 银行个股稳定;放宽
+  insurance: 0.40
+
+# 行业基准 (用于行业中性化的相对指数;可选)
+benchmark:
+  symbol: "sh000300"
+  name: "沪深 300"

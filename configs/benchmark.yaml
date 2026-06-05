@@ -1,0 +1,84 @@
+# Mini-benchmark protocol aligned with ACT (cross-sectional IC/ICIR) and
+# StockMem (direction ACC/MCC), plus FINSABER-inspired regime splits.
+#
+# Primary horizon h=5 matches ACT/StockMem 5-day forward return convention.
+
+protocol:
+  name: "elm_ma_mini_benchmark_v2"
+  primary_horizon: 5
+  description: >
+    Test-only evaluation on the held-out split in configs/data.yaml.
+    IC/RankIC use daily cross-sectional correlation (ACT convention).
+    Direction ACC/MCC use sign(y_pred) vs sign(target), excluding zero returns
+    (StockMem convention). Decile spread / long-short alpha on cross-section.
+
+split:
+  train_end: "2023-06-30"
+  val_end:   "2023-12-31"
+  test_end:  "2024-12-31"
+
+prediction_sets:
+  - label: "elm_ma"
+    pattern: "outputs/predictions/elm_ma_h{h}.parquet"
+    model: "elm_ma"
+    seeds: [1]
+  - label: "lightgbm"
+    pattern: "outputs/predictions/lightgbm_h{h}_s{seed}.parquet"
+    model: "lightgbm"
+    seeds: [1, 2, 3]
+  - label: "ablation"
+    pattern: "outputs/predictions/ablation/{variant}/elm_ma_h{h}.parquet"
+    model: "{variant}"
+    seeds: [1]
+
+ablation:
+  horizons: [5]
+  seeds: [1]
+  variants:
+    - numeric_only
+    - llm_event
+    - no_event
+    - no_memory
+    - no_risk
+    - full_elm_ma
+
+regime:
+  lookback_days: 20
+  bull_threshold: 0.05
+  bear_threshold: -0.05
+
+decile:
+  n_groups: 10          # auto-reduced when cross-section < 20 names (17-stock universe → quintiles)
+
+published_refs:
+  act_csi300_h20:
+    ic_cs: 0.0692
+    rank_ic: 0.0786
+    icir: 0.6955
+    rank_icir: 0.7810
+    source: "ACT arXiv:2604.20204 CSI300"
+  stockmem_avg:
+    direction_acc: 0.57
+    mcc: 0.13
+    source: "StockMem arXiv:2512.02720 (4-stock avg ACC/MCC)"
+  lightgbm_csi300:
+    ic_cs: 0.0360
+    rank_ic: 0.0371
+    source: "ACT paper LightGBM baseline CSI300"
+
+paths:
+  price_features: "data/processed/price_features.parquet"
+  universe_config: "configs/universe.yaml"
+  metrics_out: "outputs/metrics/mini_benchmark.json"
+  summary_csv: "outputs/metrics/mini_benchmark_summary.csv"
+  regime_csv: "outputs/metrics/mini_benchmark_regime.csv"
+  ablation_csv: "outputs/metrics/mini_benchmark_ablation.csv"
+  decile_csv: "outputs/metrics/mini_benchmark_decile.csv"
+
+rolling:
+  horizon: 5
+  train_months: 36
+  test_months: 6
+  step_months: 6
+  min_train_rows: 2000
+  use_csi300: true

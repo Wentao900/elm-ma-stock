@@ -1,0 +1,244 @@
+"""
+scripts/08_make_tables.py  (V3 upgrade, spec §8.2 + §16.3)
+
+Produce the paper tables:
+    Table 1: Prediction performance
+    Table 2: Trading backtest
+    Table 3: Multi-Agent ablation
+    Table 4: High-conflict sample analysis
+    Table 5: LLM structuring quality          (V3)
+    Table 6: Latency / cost SLA               (V3)
+    Table 7: Multi-horizon prediction         (V3)
+    Table 8: Per-sector backtest              (V3)
+
+All tables are written as CSV, Markdown, and LaTeX (`--latex`) under
+`outputs/tables/`.
+"""
+from __future__ import annotations
+
+import _bootstrap  # noqa: F401
+import argparse
+import json
+from pathlib import Path
+from typing import Optional
+
+import pandas as pd
+
+from src.utils import ensure_dir, get_logger
+
+log = get_logger("scripts.08_make_tables")
+
+
+def _load_metric_files(metrics_dir: Path) -> pd.DataFrame:
+    rows = []
+    for p in sorted(metrics_dir.glob("*.json")):
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                payload = json.load(f)
+            if isinstance(payload, dict):
+                payload.setdefault("source", p.stem)
+                rows.append(payload)
+        except json.JSONDecodeError:
+            log.warning("bad json: %s", p)
+    return pd.DataFrame(rows)
+
+
+def _select(df: pd.DataFrame, cols) -> pd.DataFrame:
+    return df[[c for c in cols if c in df.columns]].copy()
+
+
+def _write_table(t: pd.DataFrame, out_dir: Path, name: str, latex: bool) -> None:
+    if t is None or t.empty:
+        log.info("skip %s — empty", name)
+        return
+    t.to_csv(out_dir / f"{name}.csv", index=False)
+    with open(out_dir / f"{name}.md", "w", encoding="utf-8") as f:
+        f.write(t.to_markdown(index=False) if hasattr(t, "to_markdown") else t.to_string(index=False))
+    if latex:
+        try:
+            with open(out_dir / f"{name}.tex", "w", encoding="utf-8") as f:
+                f.write(t.to_latex(index=False, escape=True, float_format="%.4f"))
+        except Exception as exc:
+            log.warning("latex export failed for %s: %s", name, exc)
+    log.info("wrote %s (%d rows)", name, len(t))
+
+
+# ---------- V1 tables ----------------------------------------------------------------
+def _table_prediction(df): return _select(df,
+    ["run", "mae", "rmse", "ic", "ic_cs", "icir", "rank_ic", "rank_icir",
+     "direction_acc", "macro_f1", "mcc"])
+
+
+def _table_trading(df): return _select(df,
+    ["run", "cr", "arr", "sharpe", "sortino", "mdd", "volatility", "turnover", "avg_cost"])
+
+
+def _table_ablation(df): return _select(df,
+    ["run", "direction_acc", "cr", "sharpe", "mdd"])
+
+
+def _table_conflict(df): return _select(df,
+    ["run", "high_conflict_dir_acc", "high_conflict_cr",
+     "high_conflict_mdd", "high_conflict_count"])
+
+
+# ---------- V3 tables ----------------------------------------------------------------
+def _table_llm_quality(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    p = metrics_dir / "llm_structuring_quality.json"
+    if not p.exists():
+        return None
+    with open(p, "r", encoding="utf-8") as f:
+        d = json.load(f)
+    return pd.DataFrame([d])
+
+
+def _table_latency(metrics_dir: Path) -> pd.DataFrame:
+    rows = []
+    for p in sorted(metrics_dir.glob("latency_*.json")):
+        with open(p, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        summary = d.get("summary", {}) if isinstance(d.get("summary"), dict) else {}
+        row = {"run": p.stem.replace("latency_", "")}
+        for stage in ("multi_agent_decision", "llm_call", "llm_cache_hit",
+                      "coordinator_aggregate", "agent_numerical_agent",
+                      "agent_event_agent", "agent_memory_lag_agent",
+                      "agent_risk_agent"):
+            agg = summary.get(stage, {})
+            if agg:
+                row[f"{stage}__n"] = agg.get("count")
+                row[f"{stage}__mean_ms"] = agg.get("mean_ms")
+                row[f"{stage}__p95_ms"] = agg.get("p95_ms")
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def _table_multi_horizon(metrics_dir: Path) -> pd.DataFrame:
+    rows = []
+    for p in sorted(metrics_dir.glob("multi_horizon_*.json")):
+        with open(p, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        backbone = d.get("backbone", p.stem)
+        for k, v in d.items():
+            if not (isinstance(k, str) and k.startswith("h") and k[1:].isdigit() and isinstance(v, dict)):
+                continue
+            rows.append({
+                "backbone": backbone,
+                "horizon": int(k[1:]),
+                "mae": v.get("mae"),
+                "rmse": v.get("rmse"),
+                "ic": v.get("ic"),
+                "rank_ic": v.get("rank_ic"),
+                "direction_acc": v.get("direction_acc"),
+            })
+    if not rows:
+        return pd.DataFrame()
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return df
+    return df.sort_values(["backbone", "horizon"]).reset_index(drop=True)
+
+
+def _table_sector(metrics_dir: Path) -> pd.DataFrame:
+    rows = []
+    for p in sorted(metrics_dir.glob("portfolio_*__sectors.csv")):
+        df = pd.read_csv(p)
+        df.insert(0, "run", p.stem.replace("portfolio_", "").replace("__sectors", ""))
+        rows.append(df)
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+
+
+def _table_mini_benchmark(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    p = metrics_dir / "mini_benchmark_summary.csv"
+    if not p.exists():
+        return None
+    df = pd.read_csv(p)
+    cols = [
+        "run", "model", "n_test", "ic_cs", "icir", "rank_ic", "rank_icir",
+        "direction_acc", "mcc", "sharpe", "cr", "mdd",
+        "regime_bull_sharpe", "regime_sideways_sharpe", "regime_bear_sharpe",
+    ]
+    return _select(df, cols)
+
+
+def _table_ablation_benchmark(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    p = metrics_dir / "mini_benchmark_ablation.csv"
+    if p.exists():
+        df = pd.read_csv(p)
+        return _select(df, ["run", "ic_cs", "rank_ic", "direction_acc", "mcc", "sharpe", "cr", "mdd"])
+    return None
+
+
+def _table_decile(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    p = metrics_dir / "mini_benchmark_decile.csv"
+    if not p.exists():
+        return None
+    df = pd.read_csv(p)
+    return _select(df, [
+        "run", "model", "decile_spread_mean", "decile_spread_ir",
+        "decile_monotonicity", "ls_alpha_sharpe", "ls_alpha_cr",
+        "ls_alpha_mdd", "excess_alpha_sharpe", "n_decile_days",
+    ])
+
+
+def _table_rolling_benchmark(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    for name in ("rolling_benchmark_csi300.json", "rolling_benchmark.json"):
+        p = metrics_dir / name
+        if p.exists():
+            break
+    else:
+        p = None
+    if p is None or not p.exists():
+        return None
+    with open(p, "r", encoding="utf-8") as f:
+        d = json.load(f)
+    row = {k: d[k] for k in (
+        "universe", "n_windows", "n_symbols", "horizon", "model",
+        "date_range_start", "date_range_end",
+        "pooled_sharpe_signal", "pooled_sharpe_decile_ls",
+        "pooled_cr_signal", "pooled_mdd_signal",
+        "buy_hold_sharpe", "buy_hold_cr",
+        "mean_window_ic_cs", "mean_window_sharpe_signal",
+        "mean_window_sharpe_decile_ls", "mean_window_decile_spread",
+        "pooled_sharpe", "pooled_cr", "pooled_mdd", "mean_window_sharpe",
+    ) if k in d}
+    return pd.DataFrame([row])
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--metrics_dir", default="outputs/metrics")
+    ap.add_argument("--output_dir",  default="outputs/tables")
+    ap.add_argument("--latex", action="store_true",
+                    help="emit .tex files alongside .csv/.md (V3, spec §16.3)")
+    args = ap.parse_args()
+
+    metrics_dir = Path(args.metrics_dir)
+    out_dir = Path(args.output_dir)
+    ensure_dir(out_dir / ".keep")
+
+    df = _load_metric_files(metrics_dir)
+    if not df.empty:
+        _write_table(_table_prediction(df), out_dir, "table1_prediction", args.latex)
+        _write_table(_table_trading(df),    out_dir, "table2_trading",    args.latex)
+        ab = _table_ablation_benchmark(metrics_dir)
+        if ab is not None and not ab.empty:
+            _write_table(ab, out_dir, "table3_ablation", args.latex)
+        else:
+            _write_table(_table_ablation(df), out_dir, "table3_ablation", args.latex)
+        _write_table(_table_conflict(df),   out_dir, "table4_conflict",   args.latex)
+    else:
+        log.warning("no metric files found in %s", metrics_dir)
+
+    # V3 tables (read specialised files directly)
+    _write_table(_table_llm_quality(metrics_dir), out_dir, "table5_llm_quality",   args.latex)
+    _write_table(_table_latency(metrics_dir),     out_dir, "table6_latency",       args.latex)
+    _write_table(_table_multi_horizon(metrics_dir), out_dir, "table7_multi_horizon", args.latex)
+    _write_table(_table_sector(metrics_dir),      out_dir, "table8_sector",         args.latex)
+    _write_table(_table_mini_benchmark(metrics_dir), out_dir, "table9_mini_benchmark", args.latex)
+    _write_table(_table_decile(metrics_dir), out_dir, "table11_decile_alpha", args.latex)
+    _write_table(_table_rolling_benchmark(metrics_dir), out_dir, "table10_rolling_benchmark", args.latex)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

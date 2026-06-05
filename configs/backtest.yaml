@@ -1,0 +1,26 @@
+paths:
+  predictions: "outputs/predictions"
+  backtest:    "outputs/backtest"
+  metrics:     "outputs/metrics"
+
+# Per spec §9.3: signals MUST be shifted by 1 bar before realising the return.
+shift_bars: 1
+transaction_cost_bps: 10   # 10 bps round-trip
+signal_threshold: 0.002    # absolute threshold to enter a position
+position_cap: 1.0          # |position| <= position_cap
+annualisation_factor: 252  # daily bars
+
+risk_free_rate: 0.0
+
+# V3 (spec §16.3) portfolio backtest defaults — consumed by scripts/14_run_portfolio_backtest.py
+portfolio:
+  default_mode: "long_short"        # "long_only" | "long_short"
+  rebalance_freq: "daily"
+  benchmark_symbol: "sh000300"
+
+# V3 SLA targets (used by 08_make_tables for an SLA column in Table 6)
+sla:
+  per_decision_ms_p95: 1500
+  llm_call_ms_p95: 4000
+  cost_per_decision_usd_max: 0.02
+

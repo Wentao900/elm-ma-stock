@@ -1,0 +1,16 @@
+# Smoke-test universe: symbols that successfully fetched prices.
+sectors:
+  consumer_staples:
+    - { symbol: "600519", name: "贵州茅台" }
+    - { symbol: "000858", name: "五粮液"   }
+    - { symbol: "603288", name: "海天味业" }
+
+active_sectors:
+  - consumer_staples
+
+sector_exposure_caps:
+  default: 1.0
+
+benchmark:
+  symbol: "sh000300"
+  name: "沪深 300"

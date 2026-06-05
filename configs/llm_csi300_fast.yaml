@@ -1,0 +1,32 @@
+# Fast CSI300 structuring profile — use for bulk cninfo (much faster than 235B).
+# Requires DeepSeek (or similar fast model) credentials in .env.
+#
+# Run:
+#   python scripts/20_run_csi300_llm_pipeline.py --phase llm,calibrate --config configs/llm_csi300_fast.yaml
+
+provider: "openai_compatible"
+base_url_env: "LLM_BASE_URL"
+api_key_env:  "LLM_API_KEY"
+model_env:    "LLM_MODEL"
+# Uses LLM_MODEL from .env (edgefn must support that model id).
+default_model: "deepseek-chat"
+# model_override: null  # set only when forcing a specific model id
+
+temperature: 0.0
+max_tokens: 512
+request_timeout: 90
+max_retries: 3
+retry_backoff: 2.0
+max_inflight: 8
+
+cache_path: "data/cache/csi300/llm_event_structured.jsonl"
+error_log:  "data/cache/csi300/llm_errors.jsonl"
+
+response_format: "json_object"
+allow_rule_fallback: true
+max_workers: 12
+hybrid_cninfo_rules: true
+
+prompt:
+  system_role: "You are a meticulous financial event extractor."
+  language: "zh"

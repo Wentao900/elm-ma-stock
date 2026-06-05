@@ -1,0 +1,40 @@
+# V3 (spec §16.3): prefer the sector-grouped universe file.
+# When `universe_config` is set AND the file exists, it overrides `universe`.
+universe_config: "configs/universe.yaml"
+
+# Backwards-compatible inline universe (used when universe_config is absent).
+universe:
+  - "600519"   # Kweichow Moutai
+  - "000001"   # Ping An Bank
+  - "000333"   # Midea Group
+  - "300750"   # CATL
+  - "601318"   # Ping An Insurance
+
+market_index:
+  symbol: "sh000300"   # CSI 300
+
+date_range:
+  start: "2020-01-01"
+  end:   "2024-12-31"
+
+train_val_test_split:
+  train_end: "2023-06-30"
+  val_end:   "2023-12-31"
+  test_end:  "2024-12-31"
+
+paths:
+  prices_dir:     "data/raw/prices"
+  news_raw:       "data/raw/news/news_raw.parquet"
+  market_dir:     "data/raw/market_index"
+  processed_dir:  "data/processed"
+
+feature:
+  return_windows: [1, 3, 5, 10, 20]
+  ma_windows:     [5, 10, 20, 60]
+  vol_windows:    [5, 10, 20]
+  rsi_window:     14
+  use_ta_lib:     false
+
+target_horizons: [1, 3, 5, 10]
+
+event_window_days: 7   # only news within the past 7 days are considered for a sample

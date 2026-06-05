@@ -1,0 +1,14 @@
+backend: "tfidf"
+st_model_name: "paraphrase-multilingual-MiniLM-L12-v2"
+tfidf_ngram_min: 2
+tfidf_ngram_max: 4
+tfidf_max_features: 5000
+tfidf_analyzer: "char_wb"
+batch_size: 64
+device: "cpu"
+
+paths:
+  event_table:     "data/processed/csi300/event_table_llm.parquet"
+  embeddings_out:  "data/processed/csi300/event_embeddings.parquet"
+  embedder_out:    "outputs/models/csi300/event_embedder.joblib"
+  cache:           "data/cache/csi300/embedding_cache.parquet"

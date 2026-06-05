@@ -1,0 +1,45 @@
+# News / announcement fetch configuration.
+#
+# **All sources are accessed via akshare's free public APIs**. They are
+# intended for PERSONAL RESEARCH use only — do not redistribute or use
+# commercially without checking each provider's terms of service.
+
+paths:
+  output:    "data/raw/news/news_raw.parquet"
+  raw_dir:   "data/raw/news"           # per-source intermediates
+  log_path:  "data/cache/news_fetch.log"
+
+# Polite rate-limit (seconds between HTTP requests per backend).
+sleep_seconds: 1.0
+
+# Per-backend toggles + windows.
+backends:
+  cninfo_announcements:                # 巨潮资讯 — HISTORICAL, recommended
+    enabled: true
+    start:   "2020-01-01"
+    end:     "2024-12-31"
+    max_per_symbol: 1000               # null = unlimited
+
+  eastmoney_news:                      # 东方财富 — Py3.13/pyarrow 兼容问题，暂关
+    enabled: false
+
+  cls_telegram:                        # 财联社 7×24 — market-wide recent
+    enabled: false                     # off by default (broad, low SNR)
+
+# Public dataset loaders (optional alternative path, see scripts/00c_load_public_news.py)
+public_datasets:
+  fnspid:
+    enabled: false
+    path:    "data/raw/news/public/fnspid_2023.parquet"
+  astock:
+    enabled: false
+    path:    "data/raw/news/public/astock_news.parquet"
+  generic:
+    enabled: false
+    path:    "data/raw/news/public/my_news.csv"
+    column_map:
+      日期:  "publish_time"
+      代码:  "stock_id"
+      标题:  "title"
+      正文:  "content"
+      来源:  "source"

@@ -1,0 +1,16 @@
+# V3 multi-horizon configuration (spec §16.3).
+# Consumed by scripts/13_run_multi_horizon.py.
+
+backbone: "lightgbm"
+horizons: [1, 3, 5, 10]
+
+# Blend weights for the unified scalar signal. Sum is normalised internally.
+# Default = inverse-horizon (short horizons dominate).
+blend_weights:
+  1: 1.0
+  3: 0.333
+  5: 0.20
+  10: 0.10
+
+# Model hyper-parameters are inherited from configs/model.yaml.
+# Per-horizon overrides could go here in a future iteration.

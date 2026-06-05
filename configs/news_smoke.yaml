@@ -1,0 +1,19 @@
+paths:
+  output:    "data/raw/news/news_raw.parquet"
+  raw_dir:   "data/raw/news"
+  log_path:  "data/cache/news_fetch.log"
+
+sleep_seconds: 0.5
+
+backends:
+  cninfo_announcements:
+    enabled: true
+    start:   "2023-01-01"
+    end:     "2024-12-31"
+    max_per_symbol: 80
+
+  eastmoney_news:
+    enabled: false    # pyarrow/akshare bug on Py3.13 — use cninfo instead
+
+  cls_telegram:
+    enabled: false

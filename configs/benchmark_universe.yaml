@@ -1,0 +1,40 @@
+# Extended universe configs for FINSABER-style rolling benchmark.
+# CSI300 point-in-time membership (2015+, incl. delisted) via index-constitution CSV.
+
+include_core: true
+
+date_range:
+  start: "2015-01-01"
+  end:   "2024-12-31"
+
+# Legacy ~50-stock subset (used when use_csi300_full: false)
+extra_symbols:
+  - "600036"
+  - "601166"
+  - "600030"
+  - "601888"
+  - "600887"
+  - "000568"
+  - "600809"
+  - "601899"
+  - "600900"
+  - "601857"
+
+# true → scripts/00e_prepare_csi300_universe.py (648 symbols, 2015–2024)
+use_csi300_full: true
+
+paths:
+  prices_dir: "data/raw/prices_csi300"
+  processed: "data/processed/price_features_extended.parquet"
+  processed_csi300: "data/processed/price_features_csi300.parquet"
+  csi300_history_cache: "data/raw/index/csi300_history.csv"
+  csi300_symbols: "data/raw/index/csi300_symbols_active.json"
+  metrics_out: "outputs/metrics/rolling_benchmark.json"
+  metrics_out_csi300: "outputs/metrics/rolling_benchmark_csi300.json"
+
+rolling:
+  horizon: 5
+  train_months: 36
+  test_months: 6
+  step_months: 6
+  min_train_rows: 2000
