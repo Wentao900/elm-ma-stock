@@ -38,13 +38,14 @@ def _per_instrument(df: pd.DataFrame, return_windows: Sequence[int],
                     ma_windows: Sequence[int], vol_windows: Sequence[int],
                     rsi_window: int) -> pd.DataFrame:
     out = df.copy().sort_values("datetime")
-    close = out["close"].astype(float)
-    out["ret_1d"] = close.pct_change()
+    close = out["close"].astype(float).replace(0, np.nan)
+    out["ret_1d"] = close.pct_change(fill_method=None)
     for w in return_windows:
-        out[f"ret_{w}d"] = close.pct_change(w)
+        out[f"ret_{w}d"] = close.pct_change(w, fill_method=None)
     for w in ma_windows:
         out[f"ma_{w}"] = close.rolling(w).mean()
-        out[f"close_over_ma_{w}"] = close / out[f"ma_{w}"] - 1.0
+        ma = out[f"ma_{w}"].replace(0, np.nan)
+        out[f"close_over_ma_{w}"] = close / ma - 1.0
     for w in vol_windows:
         out[f"vol_{w}"] = out["ret_1d"].rolling(w).std()
     out["rsi"] = _rsi(close, rsi_window)
@@ -54,9 +55,9 @@ def _per_instrument(df: pd.DataFrame, return_windows: Sequence[int],
     out["macd_hist"] = macd_hist
     if "volume" in out.columns:
         out["vol_ma_5"] = out["volume"].rolling(5).mean()
-        out["vol_ratio_5"] = out["volume"] / out["vol_ma_5"]
+        out["vol_ratio_5"] = out["volume"] / out["vol_ma_5"].replace(0, np.nan)
     out["high_low_range"] = (out["high"] - out["low"]) / close
-    return out
+    return out.replace([np.inf, -np.inf], np.nan)
 
 
 def build_price_features(

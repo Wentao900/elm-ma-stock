@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from ..memory.embedding_index import EmbeddingIndex
-from ..memory.retrieve_cases import retrieve_similar_cases
+from ..memory.retrieve_cases import MemoryScoringConfig, retrieve_similar_cases
 from .base_agent import BaseAgent
 from .lag_classifier import LAG_TO_HORIZON_DAYS, LagClassifier
 
@@ -28,7 +28,8 @@ class MemoryLagAgent(BaseAgent):
                  top_k: int = 10, alpha: float = 0.5, beta: float = 0.3,
                  gamma: float = 0.2, horizon_days: int = 5,
                  lag_classifier: Optional[LagClassifier] = None,
-                 use_predicted_horizon: bool = True):
+                 use_predicted_horizon: bool = True,
+                 scoring_config: Optional[MemoryScoringConfig] = None):
         super().__init__(name=name, weight=weight)
         self.top_k = int(top_k)
         self.alpha = float(alpha)
@@ -37,19 +38,30 @@ class MemoryLagAgent(BaseAgent):
         self.horizon_days = int(horizon_days)
         self.lag_classifier = lag_classifier
         self.use_predicted_horizon = bool(use_predicted_horizon)
+        self.scoring_config = scoring_config
+        self._embedding_cache: dict[str, np.ndarray] = {}
 
     def _query_embedding(self, context: Dict[str, Any], top_event: pd.Series) -> Optional[np.ndarray]:
         embedder = context.get("event_embedder")
         if embedder is None:
             return None
+        cache_key = str(top_event.get("news_id") or top_event.get("event_id") or "")
+        if cache_key and cache_key in self._embedding_cache:
+            return self._embedding_cache[cache_key]
         text = " ".join([
             str(top_event.get("event_summary", "") or ""),
             str(top_event.get("evidence_span", "") or ""),
         ]).strip()
         if not text:
             return None
-        vec = embedder.encode([text])
-        return vec[0] if vec.shape[0] > 0 else None
+        try:
+            vec = embedder.encode([text])
+        except Exception:
+            return None
+        out = vec[0] if vec.shape[0] > 0 else None
+        if cache_key and out is not None:
+            self._embedding_cache[cache_key] = out
+        return out
 
     def analyse(self, sample_row: Dict[str, Any], context: Dict[str, Any]):
         memory_bank: pd.DataFrame = context.get("memory_bank", pd.DataFrame())
@@ -61,9 +73,9 @@ class MemoryLagAgent(BaseAgent):
         if events is None or events.empty:
             return self._wrap(score=0.0, confidence=0.1, explanation="no events to query")
 
-        top_event = events.sort_values(
-            ["importance_score", "confidence"], ascending=False
-        ).iloc[0]
+        importance = pd.to_numeric(events.get("importance_score", 0.0), errors="coerce").fillna(0.0).to_numpy()
+        confidence = pd.to_numeric(events.get("confidence", 0.0), errors="coerce").fillna(0.0).to_numpy()
+        top_event = events.iloc[int(np.argmax(importance * 1_000_000.0 + confidence))]
         query_event = {
             "event_type":       top_event.get("event_type", "other"),
             "impact_direction": top_event.get("impact_direction", "uncertain"),
@@ -75,6 +87,8 @@ class MemoryLagAgent(BaseAgent):
 
         # V2: optional embedding query
         q_emb = self._query_embedding(context, top_event)
+        if q_emb is not None and embedding_index is not None and q_emb.shape[0] != embedding_index.dim:
+            q_emb = None
 
         res = retrieve_similar_cases(
             memory_bank=memory_bank,
@@ -87,6 +101,9 @@ class MemoryLagAgent(BaseAgent):
             as_of=as_of,
             embedding_index=embedding_index,
             query_embedding=q_emb,
+            publish_ns=context.get("memory_publish_ns"),
+            scoring_config=self.scoring_config,
+            query_context=context.get("query_context"),
         )
 
         # V2: optional learned lag horizon
@@ -117,5 +134,6 @@ class MemoryLagAgent(BaseAgent):
                 "expected_horizon_days": float(expected_horizon),
                 "predicted_lag_label": predicted_label,
                 "embedding_used": q_emb is not None,
+                **{f"memory_{k}": v for k, v in res.diagnostics.items()},
             },
         )

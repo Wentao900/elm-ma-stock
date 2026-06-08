@@ -20,7 +20,7 @@ universe:
 backends:
   cninfo_announcements:
     enabled: true
-    start:   "2020-01-01"
+    start:   "2015-01-01"
     end:     "2024-12-31"
     max_per_symbol: 1000
 

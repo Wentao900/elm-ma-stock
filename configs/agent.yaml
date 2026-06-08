@@ -22,6 +22,8 @@ agents:
     min_relevance: 0.12
     min_importance: 0.12
     min_confidence: 0.12
+    use_evidence_coverage: true
+    evidence_coverage_weight: 0.5
   memory_lag:
     enable: true
     weight: 1.0
@@ -29,6 +31,23 @@ agents:
     alpha_event_sim: 0.5
     beta_pattern_sim: 0.3
     gamma_state_sim: 0.2
+    time_decay:
+      enable: true
+      half_life_days: 180
+    context:
+      enable_sector: true
+      enable_regime: true
+      require_same_sector: false
+      require_same_regime: false
+      sector_match_bonus: 0.10
+      sector_mismatch_penalty: 0.05
+      regime_match_bonus: 0.10
+      regime_mismatch_penalty: 0.05
+    outcome_aggregation:
+      method: weighted_robust
+      outcome_weight_power: 1.0
+      min_effect_abs_return: 0.001
+      dispersion_penalty: 0.25
   risk:
     enable: true
     weight: 1.0
@@ -41,6 +60,13 @@ agents:
     mu_risk: 0.45
     p_max: 1.0
     signal_threshold: 0.001
+    calibration:
+      enable: false
+      model_path: "outputs/models/coordinator_calibrator_h{horizon}.joblib"
+      fallback_to_formula: true
+      target_mode: return
+      model_type: ridge
+      calibration_mode: replace
 
 memory_bank:
   horizons: [1, 3, 5, 10]

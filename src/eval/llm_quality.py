@@ -16,6 +16,7 @@ Reference: scikit-learn (BSD-3) standard `classification_report`, `cohen_kappa_s
 """
 from __future__ import annotations
 
+import json
 from typing import Dict
 
 import numpy as np
@@ -102,3 +103,54 @@ def per_class_report(predicted: pd.DataFrame, gold: pd.DataFrame,
         "f1": f1,
         "support": supp,
     })
+
+
+def _parse_evidence_chain(value) -> list[dict]:
+    if isinstance(value, list):
+        return [x for x in value if isinstance(x, dict)]
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return []
+        return [x for x in parsed if isinstance(x, dict)] if isinstance(parsed, list) else []
+    return []
+
+
+def evidence_chain_quality(predicted: pd.DataFrame, raw_news: pd.DataFrame) -> Dict[str, float]:
+    if predicted.empty:
+        return {
+            "evidence_chain_coverage": 0.0,
+            "mean_evidence_items": 0.0,
+            "mean_evidence_coverage_score": 0.0,
+            "source_span_hit_rate": 0.0,
+            "empty_rationale_rate": 0.0,
+        }
+    if "news_id" not in predicted.columns or "news_id" not in raw_news.columns:
+        raise ValueError("both frames need a `news_id` column")
+    raw = raw_news[["news_id", "title", "content"]].copy()
+    merged = predicted.merge(raw, on="news_id", how="left")
+    chains = merged.get("evidence_chain", pd.Series([[]] * len(merged))).map(_parse_evidence_chain)
+    n_items = chains.map(len)
+    spans = []
+    hits = []
+    for chain, (_, row) in zip(chains, merged.iterrows()):
+        source = f"{row.get('title') or ''} {row.get('content') or ''}"
+        for item in chain:
+            span = str(item.get("source_span", "") or "").strip()
+            if not span:
+                continue
+            spans.append(span)
+            hits.append(span in source)
+    coverage_score = pd.to_numeric(
+        merged.get("evidence_coverage_score", pd.Series([0.0] * len(merged))),
+        errors="coerce",
+    ).fillna(0.0)
+    rationale = merged.get("causal_rationale", pd.Series([""] * len(merged))).fillna("").astype(str)
+    return {
+        "evidence_chain_coverage": float((n_items > 0).mean()),
+        "mean_evidence_items": float(n_items.mean()),
+        "mean_evidence_coverage_score": float(coverage_score.mean()),
+        "source_span_hit_rate": float(np.mean(hits)) if hits else 0.0,
+        "empty_rationale_rate": float((rationale.str.strip() == "").mean()),
+    }

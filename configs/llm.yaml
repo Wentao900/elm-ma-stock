@@ -20,7 +20,7 @@ allow_rule_fallback: true
 
 # Concurrent LLM calls (spec §16.3 throughput). DeepSeek 一般可设 8–16；
 # 若频繁 429 请降到 4。设为 1 则退回串行。
-max_workers: 12
+max_workers: 16
 
 prompt:
   system_role: "You are a meticulous financial event extractor."

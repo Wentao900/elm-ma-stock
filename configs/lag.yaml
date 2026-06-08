@@ -6,8 +6,18 @@ min_child_samples: 10
 subsample: 0.8
 colsample_bytree: 0.8
 random_state: 42
+device_type: "cpu"
 horizons: [1, 3, 5, 10]
 noise_floor: 0.005
+dominance_margin: 0.25
+ambiguous_policy: "unclear"
+validation:
+  enable: true
+  method: "time_split"
+  val_fraction: 0.2
+soft_label:
+  enable_diagnostics: true
+  temperature: 0.01
 
 paths:
   memory_bank:  "data/processed/memory_bank.parquet"

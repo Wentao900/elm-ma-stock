@@ -25,10 +25,12 @@ from src.utils import ensure_dir, get_logger, load_yaml, save_parquet
 log = get_logger("scripts.07_run_backtest")
 
 
-def _signal_from(pred_df: pd.DataFrame) -> pd.Series:
+def _signal_from(pred_df: pd.DataFrame) -> pd.Series | None:
     if "position" in pred_df.columns:
         return pred_df["position"].astype(float)
-    return pred_df["y_pred"].astype(float)
+    if "y_pred" in pred_df.columns:
+        return pred_df["y_pred"].astype(float)
+    return None
 
 
 def _resolve_target_column(df: pd.DataFrame) -> str | None:
@@ -40,7 +42,7 @@ def _resolve_target_column(df: pd.DataFrame) -> str | None:
     return None
 
 
-def _backtest_one(pred_path: Path, bt_cfg: dict, out_root: Path) -> dict:
+def _backtest_one(pred_path: Path, bt_cfg: dict, backtest_dir: Path, metrics_dir: Path) -> dict:
     df = pd.read_parquet(pred_path)
     if df.empty:
         return {}
@@ -52,9 +54,14 @@ def _backtest_one(pred_path: Path, bt_cfg: dict, out_root: Path) -> dict:
         df = df.rename(columns={target_col: "target"})
         target_col = "target"
     df = df.sort_values(["instrument", "datetime"])
+    if not ({"position", "y_pred"} & set(df.columns)):
+        log.warning("missing signal column (position/y_pred) in %s, skipping", pred_path.name)
+        return {}
     pieces = []
     for inst, g in df.groupby("instrument"):
         sig = _signal_from(g)
+        if sig is None:
+            continue
         ret = realised_strategy_returns(
             signal=sig.reset_index(drop=True),
             future_return=g["target"].reset_index(drop=True).astype(float),
@@ -97,9 +104,9 @@ def _backtest_one(pred_path: Path, bt_cfg: dict, out_root: Path) -> dict:
             portfolio, on="datetime", how="left").rename(columns={"net_return": "net_return"})
         metrics.update(conflict_metrics(merged))
 
-    save_parquet(full, out_root / "backtest" / (pred_path.stem + ".parquet"))
-    ensure_dir(out_root / "metrics" / (pred_path.stem + ".json"))
-    with open(out_root / "metrics" / (pred_path.stem + ".json"), "w", encoding="utf-8") as f:
+    save_parquet(full, backtest_dir / (pred_path.stem + ".parquet"))
+    ensure_dir(metrics_dir / (pred_path.stem + ".json"))
+    with open(metrics_dir / (pred_path.stem + ".json"), "w", encoding="utf-8") as f:
         json.dump({"run": pred_path.stem, **{k: (None if (isinstance(v, float) and np.isnan(v)) else v)
                                               for k, v in metrics.items()}},
                   f, indent=2, ensure_ascii=False)
@@ -112,19 +119,22 @@ def main() -> int:
     ap.add_argument("--prediction_dir", default=None)
     args = ap.parse_args()
     bt_cfg = load_yaml(args.config)
-    pred_dir = Path(args.prediction_dir or bt_cfg["paths"]["predictions"])
-    out_root = Path("outputs")
+    paths = bt_cfg.get("paths", {})
+    pred_dir = Path(args.prediction_dir or paths.get("predictions", "outputs/predictions"))
+    backtest_dir = Path(paths.get("backtest", "outputs/backtest"))
+    metrics_dir = Path(paths.get("metrics", "outputs/metrics"))
 
     rows = []
     for pred_path in sorted(pred_dir.rglob("*.parquet")):
         log.info("backtesting %s", pred_path)
-        m = _backtest_one(pred_path, bt_cfg, out_root)
+        m = _backtest_one(pred_path, bt_cfg, backtest_dir, metrics_dir)
         if m:
             rows.append(m)
     if rows:
         df = pd.DataFrame(rows)
-        df.to_csv(out_root / "metrics" / "backtest_summary.csv", index=False)
-        log.info("summary: %d runs → outputs/metrics/backtest_summary.csv", len(df))
+        ensure_dir(metrics_dir / "backtest_summary.csv")
+        df.to_csv(metrics_dir / "backtest_summary.csv", index=False)
+        log.info("summary: %d runs → %s", len(df), metrics_dir / "backtest_summary.csv")
     return 0
 
 

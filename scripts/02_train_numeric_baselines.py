@@ -31,18 +31,47 @@ def _model_factory(name: str, params: dict, feature_columns: list[str]):
     raise ValueError(f"unknown model name: {name}")
 
 
+def _parse_csv_arg(value: str | None, cast=str) -> list:
+    if value is None:
+        return []
+    return [cast(v.strip()) for v in value.split(",") if v.strip()]
+
+
+def _price_features_path(data_cfg: dict) -> Path:
+    paths = data_cfg["paths"]
+    return Path(paths.get("price_features", Path(paths["processed_dir"]) / "price_features.parquet"))
+
+
+def _finite_frame(df: pd.DataFrame, feature_cols: list[str], target_col: str) -> pd.DataFrame:
+    cols = feature_cols + [target_col]
+    out = df.replace([np.inf, -np.inf], np.nan).dropna(subset=cols).copy()
+    return out
+
+
+def _finite_predictions(y_true: np.ndarray, y_pred: np.ndarray, groups: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    yt = np.asarray(y_true, dtype=float)
+    yp = np.asarray(y_pred, dtype=float)
+    mask = np.isfinite(yt) & np.isfinite(yp)
+    return yt[mask], yp[mask], np.asarray(groups)[mask]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/model.yaml")
     ap.add_argument("--data_config", default="configs/data.yaml")
+    ap.add_argument("--models", default=None, help="comma-separated model names")
+    ap.add_argument("--horizons", default=None, help="comma-separated horizons")
+    ap.add_argument("--seeds", default=None, help="comma-separated seeds")
+    ap.add_argument("--skip-existing", action="store_true")
     args = ap.parse_args()
 
     cfg = load_yaml(args.config)
     data_cfg = load_yaml(args.data_config)
 
-    feats = pd.read_parquet(Path(data_cfg["paths"]["processed_dir"]) / "price_features.parquet")
+    feats_path = _price_features_path(data_cfg)
+    feats = pd.read_parquet(feats_path)
     feat_cols = select_numerical_features(list(feats.columns))
-    log.info("using %d numerical features", len(feat_cols))
+    log.info("using %d numerical features from %s", len(feat_cols), feats_path)
 
     split = time_based_split(
         feats,
@@ -54,48 +83,67 @@ def main() -> int:
     model_dir = Path(cfg["paths"]["model_dir"])
     pred_dir = Path(cfg["paths"]["predictions"])
 
-    horizons = data_cfg["target_horizons"]
-    seeds = cfg.get("seeds", [42])
+    selected_models = set(_parse_csv_arg(args.models))
+    horizons = _parse_csv_arg(args.horizons, int) or list(data_cfg["target_horizons"])
+    seeds = _parse_csv_arg(args.seeds, int) or list(cfg.get("seeds", [42]))
     results = []
     for mdef in cfg["numerical_models"]:
+        if selected_models and mdef["name"] not in selected_models:
+            continue
         for h in horizons:
             target_col = f"target_ret_{h}d"
             for seed in seeds:
+                model_path = model_dir / f"{mdef['name']}_h{h}_s{seed}.joblib"
+                pred_path = pred_dir / f"{mdef['name']}_h{h}_s{seed}.parquet"
+                if args.skip_existing and model_path.exists() and pred_path.exists():
+                    log.info("skip existing %s h=%d seed=%d", mdef["name"], h, seed)
+                    continue
                 set_global_seed(seed)
                 params = dict(mdef["params"])
                 if "random_state" in params:
                     params["random_state"] = seed
                 model = _model_factory(mdef["name"], params, feat_cols)
-                train = split.train.dropna(subset=[target_col])
-                val   = split.val.dropna(subset=[target_col])
-                test  = split.test.dropna(subset=[target_col])
+                train = _finite_frame(split.train, feat_cols, target_col)
+                val   = _finite_frame(split.val, feat_cols, target_col)
+                test  = _finite_frame(split.test, feat_cols, target_col)
                 if train.empty or test.empty:
                     log.warning("skip %s h=%d seed=%d (empty split)", mdef["name"], h, seed)
                     continue
                 try:
-                    model.fit(train, train[target_col].to_numpy(),
-                              eval_set=(val[feat_cols], val[target_col].to_numpy()))
+                    eval_set = (val[feat_cols], val[target_col].to_numpy()) if not val.empty else None
+                    model.fit(train, train[target_col].to_numpy(), eval_set=eval_set)
                 except Exception as exc:
                     log.error("fit failed: %s", exc)
                     continue
                 yhat = model.predict(test)
-                metrics = prediction_metrics(test[target_col].to_numpy(), yhat,
-                                             groups=test["datetime"].to_numpy())
+                y_true, y_pred, groups = _finite_predictions(
+                    test[target_col].to_numpy(), yhat, test["datetime"].to_numpy()
+                )
+                if len(y_true) == 0:
+                    log.error("skip %s h=%d seed=%d (no finite predictions)", mdef["name"], h, seed)
+                    continue
+                metrics = prediction_metrics(y_true, y_pred, groups=groups)
                 metrics.update({"model": mdef["name"], "horizon": h, "seed": seed})
                 results.append(metrics)
-                model_path = model_dir / f"{mdef['name']}_h{h}_s{seed}.joblib"
                 ensure_dir(model_path)
                 model.save(str(model_path))
                 pred_df = test[["datetime", "instrument", target_col]].copy()
                 pred_df["y_pred"] = yhat
-                save_parquet(pred_df, pred_dir / f"{mdef['name']}_h{h}_s{seed}.parquet")
+                finite_mask = np.isfinite(pred_df[target_col].to_numpy(dtype=float)) & np.isfinite(pred_df["y_pred"].to_numpy(dtype=float))
+                pred_df = pred_df.loc[finite_mask].reset_index(drop=True)
+                save_parquet(pred_df, pred_path)
                 log.info("%s h=%d seed=%d  MAE=%.4f IC=%.3f",
                          mdef["name"], h, seed, metrics["mae"], metrics["ic"])
 
     if results:
         out = Path("outputs/metrics") / "numerical_baselines.csv"
         ensure_dir(out)
-        pd.DataFrame(results).to_csv(out, index=False)
+        new_df = pd.DataFrame(results)
+        if out.exists():
+            old_df = pd.read_csv(out)
+            new_df = pd.concat([old_df, new_df], ignore_index=True)
+            new_df = new_df.drop_duplicates(subset=["model", "horizon", "seed"], keep="last")
+        new_df.to_csv(out, index=False)
         log.info("metrics written to %s", out)
     return 0
 

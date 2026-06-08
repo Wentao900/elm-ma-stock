@@ -1,12 +1,12 @@
 # V2 event-embedding config (spec §16.2).
-backend: "tfidf"                      # tfidf | sentence_transformer
-st_model_name: "paraphrase-multilingual-MiniLM-L12-v2"
+backend: "sentence_transformer"        # tfidf | sentence_transformer
+st_model_name: "/root/autodl-tmp/elm-ma-stock/paraphrase-multilingual-MiniLM-L12-v2"
 tfidf_ngram_min: 2
 tfidf_ngram_max: 4
 tfidf_max_features: 5000
 tfidf_analyzer: "char_wb"             # works for both English and Chinese
 batch_size: 64
-device: "cpu"
+device: "cuda"
 
 paths:
   event_table:     "data/processed/event_table_llm.parquet"

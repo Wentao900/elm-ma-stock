@@ -6,6 +6,7 @@ import pytest
 from src.agents.lag_classifier import (
     LAG_LABELS, LagClassifier, LagClassifierConfig,
     derive_lag_label_from_realised,
+    derive_lag_soft_label_from_realised,
 )
 
 
@@ -17,6 +18,19 @@ def test_label_derivation_picks_largest_horizon():
     assert derive_lag_label_from_realised({1: 0.001, 3: 0.001, 5: 0.001, 10: 0.001},
                                           noise_floor=0.005) == "unclear"
     assert derive_lag_label_from_realised({1: 0.02, 3: 0.005, 5: 0.001, 10: 0.001}) == "intraday"
+
+
+def test_margin_aware_label_marks_ambiguous_horizon_unclear():
+    realised = {1: 0.010, 3: 0.009, 5: 0.002, 10: 0.001}
+    assert derive_lag_label_from_realised(realised, dominance_margin=0.25) == "unclear"
+    assert derive_lag_label_from_realised(realised, dominance_margin=0.05) == "intraday"
+
+
+def test_soft_label_distribution_sums_to_one():
+    probs = derive_lag_soft_label_from_realised({1: 0.01, 3: 0.03, 5: 0.005, 10: 0.001})
+    assert set(probs) == set(LAG_LABELS)
+    assert np.isclose(sum(probs.values()), 1.0)
+    assert probs["short_1_3d"] > probs["intraday"]
 
 
 def _toy_bank(n: int = 60) -> pd.DataFrame:

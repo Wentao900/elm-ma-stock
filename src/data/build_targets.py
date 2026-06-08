@@ -9,16 +9,19 @@ from __future__ import annotations
 
 from typing import Iterable
 
+import numpy as np
 import pandas as pd
 
 
 def build_targets(price_features: pd.DataFrame,
                   horizons: Iterable[int] = (1, 3, 5, 10)) -> pd.DataFrame:
     df = price_features.copy().sort_values(["instrument", "datetime"])
+    close = df["close"].astype(float).replace(0, np.nan)
     for h in horizons:
         df[f"target_ret_{h}d"] = (
-            df.groupby("instrument")["close"]
+            close.groupby(df["instrument"])
               .transform(lambda s: s.shift(-h) / s - 1.0)
+              .replace([np.inf, -np.inf], np.nan)
         )
         df[f"target_dir_{h}d"] = (df[f"target_ret_{h}d"] > 0).astype("Int8")
     return df.reset_index(drop=True)

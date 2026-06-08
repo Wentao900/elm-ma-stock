@@ -11,7 +11,7 @@ Each row records:
 """
 from __future__ import annotations
 
-from typing import Iterable, List
+from typing import Iterable, List, Mapping
 
 import numpy as np
 import pandas as pd
@@ -52,6 +52,8 @@ def build_memory_bank(
     horizons: Iterable[int] = (1, 3, 5, 10),
     pattern_window: int = 10,
     min_history_days: int = 60,
+    sector_map: Mapping[str, str] | None = None,
+    regime_by_date: Mapping[pd.Timestamp, str] | None = None,
 ) -> pd.DataFrame:
     """Construct the memory-bank parquet.
 
@@ -92,6 +94,8 @@ def build_memory_bank(
 
     start_date = px["datetime"].min() + pd.Timedelta(days=min_history_days)
     ev = ev[ev["publish_date"] >= start_date].copy()
+    sector_map = {str(k): str(v) for k, v in (sector_map or {}).items()}
+    regime_by_date = {pd.Timestamp(k).normalize(): str(v) for k, v in (regime_by_date or {}).items()}
 
     records = []
     it = ev.itertuples(index=False)
@@ -120,6 +124,8 @@ def build_memory_bank(
             "relevance_score":  float(getattr(row, "relevance_score", 0.0) or 0.0),
             "importance_score": float(getattr(row, "importance_score", 0.0) or 0.0),
             "confidence":       float(getattr(row, "confidence", 0.0) or 0.0),
+            "sector":           sector_map.get(str(inst), "unknown"),
+            "market_regime":    regime_by_date.get(anchor_dt.normalize(), "unknown"),
         }
         for h in horizons:
             v = inst_px["targets"][h][anchor_idx]

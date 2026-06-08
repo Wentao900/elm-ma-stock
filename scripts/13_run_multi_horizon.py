@@ -29,21 +29,42 @@ from src.utils import ensure_dir, get_logger, load_yaml, save_parquet, set_globa
 log = get_logger("scripts.13_run_multi_horizon")
 
 
+def _parse_horizons(value: str | None) -> list[int]:
+    if value is None:
+        return []
+    return [int(v.strip()) for v in value.split(",") if v.strip()]
+
+
+def _price_features_path(data_cfg: dict) -> Path:
+    paths = data_cfg["paths"]
+    return Path(paths.get("price_features", Path(paths["processed_dir"]) / "price_features.parquet"))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/model.yaml")
     ap.add_argument("--data_config", default="configs/data.yaml")
     ap.add_argument("--backbone", default="lightgbm", choices=["lightgbm", "xgboost"])
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--horizons", default=None, help="comma-separated horizons")
+    ap.add_argument("--skip-existing", action="store_true")
     args = ap.parse_args()
 
     cfg = load_yaml(args.config)
     data_cfg = load_yaml(args.data_config)
     set_global_seed(args.seed)
 
-    feats = pd.read_parquet(Path(data_cfg["paths"]["processed_dir"]) / "price_features.parquet")
+    pred_path = Path(cfg["paths"]["predictions"]) / f"multi_horizon_{args.backbone}.parquet"
+    model_dir = Path(cfg["paths"]["model_dir"]) / f"multi_horizon_{args.backbone}"
+    if args.skip_existing and pred_path.exists() and model_dir.exists():
+        log.info("skip existing multi-horizon %s", args.backbone)
+        return 0
+
+    feats_path = _price_features_path(data_cfg)
+    feats = pd.read_parquet(feats_path)
     feat_cols = select_numerical_features(list(feats.columns))
-    horizons = data_cfg["target_horizons"]
+    horizons = _parse_horizons(args.horizons) or list(data_cfg["target_horizons"])
+    log.info("using %d features from %s", len(feat_cols), feats_path)
 
     # locate the per-horizon params for the chosen backbone
     base_params = {}
@@ -75,7 +96,6 @@ def main() -> int:
         tgt = f"target_ret_{h}d"
         test_pred[tgt] = split.test[tgt].values
 
-    pred_path = Path(cfg["paths"]["predictions"]) / f"multi_horizon_{args.backbone}.parquet"
     save_parquet(test_pred, pred_path)
     log.info("wrote %d × %d predictions → %s", *test_pred.shape, pred_path)
 
@@ -96,7 +116,6 @@ def main() -> int:
         json.dump(metrics, f, ensure_ascii=False, indent=2, default=float)
     log.info("metrics → %s", out_metrics)
 
-    model_dir = Path(cfg["paths"]["model_dir"]) / f"multi_horizon_{args.backbone}"
     mh.save(str(model_dir))
     log.info("saved models → %s", model_dir)
     return 0

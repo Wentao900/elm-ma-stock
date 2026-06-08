@@ -18,6 +18,7 @@ import pandas as pd
 
 from src.data.build_price_features import build_price_features
 from src.data.build_targets import build_targets
+from src.data.csi300_universe import load_csi300_history, symbols_in_period
 from src.data.fetch_prices import fetch_prices
 from src.data.split_dataset import dump_split_meta, time_based_split
 from src.data.universe import load_universe
@@ -27,15 +28,25 @@ log = get_logger("scripts.00_prepare_data")
 
 
 def _resolve_universe(cfg: dict) -> list[str]:
-    """Prefer the V3 sector-grouped universe.yaml; fall back to the V1 inline
-    `universe` list in data.yaml for backwards compatibility."""
+    """Prefer explicit universe configs; fall back to the V1 inline list."""
+    uni_cfg = cfg.get("universe", {})
+    if isinstance(uni_cfg, dict) and uni_cfg.get("mode") == "csi300":
+        history = load_csi300_history(
+            cache_path=Path(uni_cfg.get("history_cache", "data/raw/index/csi300_history.csv")),
+        )
+        start = uni_cfg.get("membership_start", cfg["date_range"]["start"])
+        end = uni_cfg.get("membership_end", cfg["date_range"]["end"])
+        symbols = symbols_in_period(history, start, end)
+        log.info("loaded %d CSI300 symbols for %s–%s", len(symbols), start, end)
+        return symbols
     uni_path = cfg.get("universe_config")
     if uni_path and Path(uni_path).exists():
         rows = load_universe(uni_path)
         log.info("loaded %d symbols from sector universe %s", len(rows), uni_path)
         return [r.symbol for r in rows]
-    log.info("using inline universe (%d symbols) from data.yaml", len(cfg.get("universe", [])))
-    return list(cfg.get("universe", []))
+    symbols = list(cfg.get("universe", [])) if isinstance(cfg.get("universe", []), list) else []
+    log.info("using inline universe (%d symbols) from data.yaml", len(symbols))
+    return symbols
 
 
 def _load_or_fetch_prices(cfg: dict, symbols: list[str]) -> pd.DataFrame:
@@ -72,8 +83,9 @@ def main() -> int:
     feats = build_targets(feats, horizons=cfg["target_horizons"])
 
     out_dir = Path(cfg["paths"]["processed_dir"])
-    save_parquet(feats, out_dir / "price_features.parquet")
-    log.info("price_features.parquet: %d rows × %d cols", len(feats), feats.shape[1])
+    price_features_path = Path(cfg["paths"].get("price_features", out_dir / "price_features.parquet"))
+    save_parquet(feats, price_features_path)
+    log.info("%s: %d rows × %d cols", price_features_path, len(feats), feats.shape[1])
 
     split = time_based_split(
         feats,

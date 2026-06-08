@@ -40,10 +40,25 @@ def _make_model(name: str, params: dict, n_features: int, seq_len: int):
     raise ValueError(f"unknown neural model: {name}")
 
 
+def _parse_csv_arg(value: str | None, cast=str) -> list:
+    if value is None:
+        return []
+    return [cast(v.strip()) for v in value.split(",") if v.strip()]
+
+
+def _price_features_path(data_cfg: dict) -> Path:
+    paths = data_cfg["paths"]
+    return Path(paths.get("price_features", Path(paths["processed_dir"]) / "price_features.parquet"))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/model.yaml")
     ap.add_argument("--data_config", default="configs/data.yaml")
+    ap.add_argument("--models", default=None, help="comma-separated neural model names")
+    ap.add_argument("--horizons", default=None, help="comma-separated horizons")
+    ap.add_argument("--seeds", default=None, help="comma-separated seeds")
+    ap.add_argument("--skip-existing", action="store_true")
     args = ap.parse_args()
     cfg = load_yaml(args.config)
     data_cfg = load_yaml(args.data_config)
@@ -52,10 +67,11 @@ def main() -> int:
         log.error("model.yaml lacks 'neural_models' block")
         return 2
 
-    feats = pd.read_parquet(Path(data_cfg["paths"]["processed_dir"]) / "price_features.parquet")
+    feats_path = _price_features_path(data_cfg)
+    feats = pd.read_parquet(feats_path)
     feat_cols = select_numerical_features(list(feats.columns))
     window = cfg.get("sequence", {}).get("window", 30)
-    log.info("using %d features, window=%d", len(feat_cols), window)
+    log.info("using %d features from %s, window=%d", len(feat_cols), feats_path, window)
 
     split = time_based_split(
         feats,
@@ -64,28 +80,38 @@ def main() -> int:
         test_end=data_cfg["train_val_test_split"]["test_end"],
     )
 
-    horizons = data_cfg["target_horizons"]
-    seeds = cfg.get("seeds", [42])
+    selected_models = set(_parse_csv_arg(args.models))
+    horizons = _parse_csv_arg(args.horizons, int) or list(data_cfg["target_horizons"])
+    seeds = _parse_csv_arg(args.seeds, int) or list(cfg.get("seeds", [42]))
     model_dir = Path(cfg["paths"]["model_dir"])
     pred_dir = Path(cfg["paths"]["predictions"])
 
+    seq_cache = {}
     rows = []
     for mdef in cfg["neural_models"]:
+        if selected_models and mdef["name"] not in selected_models:
+            continue
         if not mdef.get("enable", True):
             log.info("skipping disabled model %s", mdef["name"])
             continue
         for h in horizons:
             tgt = f"target_ret_{h}d"
-            train_seq = build_sequence_arrays(split.train.dropna(subset=[tgt]),
-                                              feat_cols, tgt, window=window)
-            val_seq   = build_sequence_arrays(split.val.dropna(subset=[tgt]),
-                                              feat_cols, tgt, window=window)
-            test_seq  = build_sequence_arrays(split.test.dropna(subset=[tgt]),
-                                              feat_cols, tgt, window=window)
+            if h not in seq_cache:
+                seq_cache[h] = (
+                    build_sequence_arrays(split.train.dropna(subset=[tgt]), feat_cols, tgt, window=window),
+                    build_sequence_arrays(split.val.dropna(subset=[tgt]), feat_cols, tgt, window=window),
+                    build_sequence_arrays(split.test.dropna(subset=[tgt]), feat_cols, tgt, window=window),
+                )
+            train_seq, val_seq, test_seq = seq_cache[h]
             if len(train_seq.y) == 0 or len(test_seq.y) == 0:
                 log.warning("skip %s h=%d (empty sequences)", mdef["name"], h)
                 continue
             for seed in seeds:
+                model_path = model_dir / f"{mdef['name']}_h{h}_s{seed}.pt"
+                pred_path = pred_dir / f"{mdef['name']}_h{h}_s{seed}.parquet"
+                if args.skip_existing and model_path.exists() and pred_path.exists():
+                    log.info("skip existing %s h=%d seed=%d", mdef["name"], h, seed)
+                    continue
                 set_global_seed(seed)
                 params = dict(mdef["params"])
                 params["seed"] = seed
@@ -103,7 +129,6 @@ def main() -> int:
                 metrics.update({"model": mdef["name"], "horizon": h, "seed": seed,
                                 "n_test": int(len(test_seq.y))})
                 rows.append(metrics)
-                model_path = model_dir / f"{mdef['name']}_h{h}_s{seed}.pt"
                 ensure_dir(model_path)
                 model.save(str(model_path))
                 pred_df = pd.DataFrame({
@@ -112,14 +137,19 @@ def main() -> int:
                     tgt: test_seq.y,
                     "y_pred":     yhat,
                 })
-                save_parquet(pred_df, pred_dir / f"{mdef['name']}_h{h}_s{seed}.parquet")
+                save_parquet(pred_df, pred_path)
                 log.info("%s h=%d seed=%d  MAE=%.4f IC=%.3f",
                          mdef["name"], h, seed, metrics["mae"], metrics["ic"])
 
     if rows:
         out = Path("outputs/metrics") / "neural_baselines.csv"
         ensure_dir(out)
-        pd.DataFrame(rows).to_csv(out, index=False)
+        new_df = pd.DataFrame(rows)
+        if out.exists():
+            old_df = pd.read_csv(out)
+            new_df = pd.concat([old_df, new_df], ignore_index=True)
+            new_df = new_df.drop_duplicates(subset=["model", "horizon", "seed"], keep="last")
+        new_df.to_csv(out, index=False)
         log.info("metrics → %s", out)
     return 0
 

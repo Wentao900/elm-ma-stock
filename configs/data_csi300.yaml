@@ -9,6 +9,12 @@ train_val_test_split:
   val_end:   "2023-12-31"
   test_end:  "2024-12-31"
 
+universe:
+  mode: "csi300"
+  membership_start: "2015-01-01"
+  membership_end:   "2024-12-31"
+  history_cache:    "data/raw/index/csi300_history.csv"
+
 paths:
   prices_dir:     "data/raw/prices_csi300"
   news_raw:       "data/raw/news_csi300/news_raw.parquet"

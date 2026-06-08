@@ -24,7 +24,7 @@ from tqdm import tqdm
 from ..utils.logger import get_logger
 from .cninfo_fast_structurer import try_fast_structure
 from .event_prompt import build_messages
-from .event_schema import StructuredEvent
+from .event_schema import EvidenceItem, StructuredEvent
 from .json_repair import repair_json
 from .llm_client import LLMClient
 
@@ -89,6 +89,13 @@ def _rule_fallback(row: pd.Series) -> StructuredEvent:
         affected_entities=[str(row["stock_id"])],
         evidence_span=(row.get("title") or "")[:120],
         uncertainty_reason="rule-based fallback",
+        evidence_chain=[EvidenceItem(
+            claim="keyword-based fallback classification",
+            source_span=((row.get("title") or "")[:120] or "rule fallback"),
+            supports="event_type",
+        )],
+        causal_rationale="Insufficient structured evidence; conservative keyword fallback.",
+        evidence_coverage_score=0.2 if row.get("title") else 0.0,
     )
 
 

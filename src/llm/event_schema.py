@@ -42,6 +42,15 @@ EventType = Literal[
 ImpactDirection = Literal["bullish", "bearish", "neutral", "uncertain"]
 ImpactHorizon = Literal["intraday", "short_1_3d", "mid_4_10d", "long_10d_plus", "unclear"]
 Sentiment = Literal["positive", "negative", "neutral"]
+EvidenceSupport = Literal[
+    "event_type", "impact_direction", "impact_horizon", "relevance", "importance", "uncertainty"
+]
+
+
+class EvidenceItem(BaseModel):
+    claim: str = Field(min_length=1, max_length=256)
+    source_span: str = Field(min_length=1, max_length=256)
+    supports: EvidenceSupport
 
 
 class StructuredEvent(BaseModel):
@@ -61,6 +70,9 @@ class StructuredEvent(BaseModel):
     affected_entities: List[str] = Field(default_factory=list)
     evidence_span: str = ""
     uncertainty_reason: Optional[str] = None
+    evidence_chain: List[EvidenceItem] = Field(default_factory=list)
+    causal_rationale: str = Field(default="", max_length=512)
+    evidence_coverage_score: float = Field(default=0.0, ge=0.0, le=1.0)
 
     @field_validator("affected_entities")
     @classmethod
@@ -85,4 +97,7 @@ class StructuredEvent(BaseModel):
             affected_entities=[],
             evidence_span="",
             uncertainty_reason=reason,
+            evidence_chain=[],
+            causal_rationale="Insufficient structured evidence; conservative fallback.",
+            evidence_coverage_score=0.0,
         )
