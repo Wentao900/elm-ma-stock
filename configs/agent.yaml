@@ -48,6 +48,14 @@ agents:
       outcome_weight_power: 1.0
       min_effect_abs_return: 0.001
       dispersion_penalty: 0.25
+      causal_enable: true
+      causal_use_effect_column: false
+      causal_control_top_k: 50
+      causal_treatment_event_sim_min: 0.5
+      causal_control_event_sim_max: 0.35
+      causal_min_controls: 5
+      causal_shrinkage: 0.0
+      causal_balance_penalty: 0.50
   risk:
     enable: true
     weight: 1.0

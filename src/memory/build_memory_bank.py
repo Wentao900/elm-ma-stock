@@ -17,10 +17,11 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+from ..data.align_events_to_prices import add_event_available_date
+from ..data.trading_calendar import build_calendar_from_frames
 from ..utils.logger import get_logger
 
 logger = get_logger("elm_ma.memory.build")
-
 
 def _pattern_vector(close: np.ndarray, idx: int, window: int = 10) -> List[float]:
     """Pattern from closes strictly before anchor index idx."""
@@ -65,15 +66,15 @@ def build_memory_bank(
     if events.empty:
         return pd.DataFrame()
 
-    ev = events.copy()
-    ev["publish_time"] = pd.to_datetime(ev["publish_time"], errors="coerce")
-    ev = ev.dropna(subset=["publish_time"])
-    ev["publish_date"] = ev["publish_time"].dt.normalize()
-    ev["instrument"] = ev["stock_id"].astype(str)
-
     px = price_features_with_targets.copy()
     px["datetime"] = pd.to_datetime(px["datetime"]).dt.normalize()
     px = px.sort_values(["instrument", "datetime"]).reset_index(drop=True)
+
+    calendar, instrument_calendar = build_calendar_from_frames(px)
+    ev = add_event_available_date(events, px, calendar=calendar, instrument_calendar=instrument_calendar)
+    if ev.empty:
+        return pd.DataFrame()
+    ev["instrument"] = ev["stock_id"].astype(str)
 
     # Pre-split by instrument once to avoid expensive full-table filtering
     # inside the per-event loop.
@@ -92,31 +93,30 @@ def build_memory_bank(
             },
         }
 
-    start_date = px["datetime"].min() + pd.Timedelta(days=min_history_days)
-    ev = ev[ev["publish_date"] >= start_date].copy()
     sector_map = {str(k): str(v) for k, v in (sector_map or {}).items()}
     regime_by_date = {pd.Timestamp(k).normalize(): str(v) for k, v in (regime_by_date or {}).items()}
 
     records = []
     it = ev.itertuples(index=False)
     for row in tqdm(it, total=len(ev), desc="build memory bank"):
-        dt = row.publish_date
+        dt = row.event_available_date
         inst = row.instrument
         inst_px = by_inst.get(inst)
         if inst_px is None:
             continue
-        dts = inst_px["dt"]
-        pos = int(np.searchsorted(dts, np.datetime64(dt), side="left"))
-        if pos >= len(dts):
+        anchor_dt = instrument_calendar.next_session(str(inst), dt, strictly=False)
+        if pd.isna(anchor_dt):
             continue
-        # If exact date exists use it, otherwise round to next trading day (pos).
+        pos = instrument_calendar.position(str(inst), anchor_dt, side="left")
+        if pos is None or pos >= len(inst_px["dt"]) or pos < int(min_history_days):
+            continue
         anchor_idx = pos
-        anchor_dt = pd.Timestamp(dts[anchor_idx])
 
         rec = {
             "event_id":     row.news_id,
             "instrument":   inst,
-            "publish_date": dt,
+            "publish_date": row.publish_date,
+            "event_available_date": dt,
             "anchor_date":  anchor_dt,
             "event_type":   getattr(row, "event_type", "other"),
             "impact_direction": getattr(row, "impact_direction", "uncertain"),
