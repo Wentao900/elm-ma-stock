@@ -18,7 +18,7 @@ import pandas as pd
 
 from src.data.build_price_features import build_price_features
 from src.data.build_targets import build_targets
-from src.data.csi300_universe import load_csi300_history, symbols_in_period
+from src.data.csi300_universe import filter_active_membership, load_csi300_history, symbols_in_period
 from src.data.fetch_prices import fetch_prices
 from src.data.split_dataset import dump_split_meta, time_based_split
 from src.data.universe import load_universe
@@ -81,6 +81,12 @@ def main() -> int:
         rsi_window=cfg["feature"]["rsi_window"],
     )
     feats = build_targets(feats, horizons=cfg["target_horizons"])
+    uni_cfg = cfg.get("universe", {})
+    if isinstance(uni_cfg, dict) and uni_cfg.get("mode") == "csi300":
+        history = load_csi300_history(
+            cache_path=Path(uni_cfg.get("history_cache", "data/raw/index/csi300_history.csv")),
+        )
+        feats = filter_active_membership(feats, history)
 
     out_dir = Path(cfg["paths"]["processed_dir"])
     price_features_path = Path(cfg["paths"].get("price_features", out_dir / "price_features.parquet"))

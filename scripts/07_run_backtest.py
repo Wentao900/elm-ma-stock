@@ -42,7 +42,12 @@ def _resolve_target_column(df: pd.DataFrame) -> str | None:
     return None
 
 
-def _backtest_one(pred_path: Path, bt_cfg: dict, backtest_dir: Path, metrics_dir: Path) -> dict:
+def _run_id_from_path(pred_path: Path, pred_root: Path) -> str:
+    rel = pred_path.relative_to(pred_root).with_suffix("")
+    return "__".join(rel.parts)
+
+
+def _backtest_one(pred_path: Path, run_id: str, bt_cfg: dict, backtest_dir: Path, metrics_dir: Path) -> dict:
     df = pd.read_parquet(pred_path)
     if df.empty:
         return {}
@@ -104,13 +109,13 @@ def _backtest_one(pred_path: Path, bt_cfg: dict, backtest_dir: Path, metrics_dir
             portfolio, on="datetime", how="left").rename(columns={"net_return": "net_return"})
         metrics.update(conflict_metrics(merged))
 
-    save_parquet(full, backtest_dir / (pred_path.stem + ".parquet"))
-    ensure_dir(metrics_dir / (pred_path.stem + ".json"))
-    with open(metrics_dir / (pred_path.stem + ".json"), "w", encoding="utf-8") as f:
-        json.dump({"run": pred_path.stem, **{k: (None if (isinstance(v, float) and np.isnan(v)) else v)
-                                              for k, v in metrics.items()}},
+    save_parquet(full, backtest_dir / (run_id + ".parquet"))
+    ensure_dir(metrics_dir / (run_id + ".json"))
+    with open(metrics_dir / (run_id + ".json"), "w", encoding="utf-8") as f:
+        json.dump({"run": run_id, "source_path": str(pred_path), **{k: (None if (isinstance(v, float) and np.isnan(v)) else v)
+                                                                  for k, v in metrics.items()}},
                   f, indent=2, ensure_ascii=False)
-    return {"run": pred_path.stem, **metrics}
+    return {"run": run_id, "source_path": str(pred_path), **metrics}
 
 
 def main() -> int:
@@ -126,8 +131,11 @@ def main() -> int:
 
     rows = []
     for pred_path in sorted(pred_dir.rglob("*.parquet")):
-        log.info("backtesting %s", pred_path)
-        m = _backtest_one(pred_path, bt_cfg, backtest_dir, metrics_dir)
+        if "chunks" in pred_path.parts:
+            continue
+        run_id = _run_id_from_path(pred_path, pred_dir)
+        log.info("backtesting %s as %s", pred_path, run_id)
+        m = _backtest_one(pred_path, run_id, bt_cfg, backtest_dir, metrics_dir)
         if m:
             rows.append(m)
     if rows:

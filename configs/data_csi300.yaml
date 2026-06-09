@@ -31,4 +31,12 @@ feature:
 
 target_horizons: [1, 3, 5, 10]
 
-event_window_days: 7
+event_window_days: 7   # compatibility alias; interpreted as trading sessions by calendar-aware code
+
+calendar:
+  source: "price_union"
+  market_symbol: "sh000300"
+  fallback_to_price_union: true
+  event_availability: "strict_next_session"
+  event_window_unit: "sessions"
+  max_event_lag_sessions: 10

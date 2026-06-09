@@ -16,6 +16,9 @@ universe:
   membership_start: "2015-01-01"
   membership_end:   "2024-12-31"
   history_cache:    "data/raw/index/csi300_history.csv"
+  # Optional subset controls for pilot experiments:
+  # symbols_file: "configs/csi300_subset_symbols.txt"
+  # symbols: ["600519", "000001"]
 
 backends:
   cninfo_announcements:

@@ -32,6 +32,14 @@ paths:
   metrics_out: "outputs/metrics/rolling_benchmark.json"
   metrics_out_csi300: "outputs/metrics/rolling_benchmark_csi300.json"
 
+calendar:
+  source: "price_union"
+  market_symbol: "sh000300"
+  fallback_to_price_union: true
+  event_availability: "strict_next_session"
+  event_window_unit: "sessions"
+  max_event_lag_sessions: 10
+
 rolling:
   horizon: 5
   train_months: 36

@@ -230,18 +230,29 @@ def aggregate_causal_effect_column(
 ) -> tuple[float, float, dict[str, float]] | None:
     effect_col = f"causal_effect_{horizon_days}d"
     conf_col = f"causal_confidence_{horizon_days}d"
+    estimator_col = "causal_effect_estimator"
     if top.empty or effect_col not in top.columns:
         return None
-    tmp_cols = [effect_col, "retrieval_weight", "memory_score"]
-    if conf_col in top.columns:
-        tmp_cols.append(conf_col)
-    tmp = top[tmp_cols].copy()
+    if estimator_col not in top.columns:
+        return None
+    valid_estimator = top[estimator_col].astype(str).isin({"doubly_robust", "doubly_robust_multiclass_propensity", "stabilized_ipw_multiclass_propensity"})
+    if not valid_estimator.any():
+        return None
+    tmp_cols = [effect_col, estimator_col, "retrieval_weight", "memory_score"]
+    validity_col = f"causal_validity_{horizon_days}d"
+    for optional_col in [conf_col, validity_col, f"causal_se_{horizon_days}d", f"causal_balance_after_{horizon_days}d", f"causal_propensity_overlap_{horizon_days}d"]:
+        if optional_col in top.columns:
+            tmp_cols.append(optional_col)
+    tmp = top.loc[valid_estimator, tmp_cols].copy()
     tmp[effect_col] = pd.to_numeric(tmp[effect_col], errors="coerce")
     tmp["retrieval_weight"] = pd.to_numeric(tmp["retrieval_weight"], errors="coerce").fillna(0.0).clip(lower=0.0)
     tmp["memory_score"] = pd.to_numeric(tmp["memory_score"], errors="coerce").fillna(0.0).clip(lower=0.0)
     if conf_col in tmp.columns:
         tmp[conf_col] = pd.to_numeric(tmp[conf_col], errors="coerce").fillna(0.0).clip(lower=0.0)
-        tmp["retrieval_weight"] = tmp["retrieval_weight"] * (0.5 + tmp[conf_col])
+        tmp["retrieval_weight"] = tmp["retrieval_weight"] * tmp[conf_col].clip(lower=0.0)
+    if validity_col in tmp.columns:
+        tmp[validity_col] = pd.to_numeric(tmp[validity_col], errors="coerce").fillna(0.0).clip(lower=0.0)
+        tmp["retrieval_weight"] = tmp["retrieval_weight"] * tmp[validity_col].clip(lower=0.0)
     tmp = tmp.dropna(subset=[effect_col])
     if tmp.empty:
         return None
@@ -261,18 +272,25 @@ def aggregate_causal_effect_column(
     dispersion_factor = float(np.exp(-float(cfg.dispersion_penalty) * rel_dispersion))
     mean_score = float(np.clip(tmp["memory_score"].mean(), 0.0, 1.0))
     mean_effect_conf = float(pd.to_numeric(tmp[conf_col], errors="coerce").fillna(0.0).mean()) if conf_col in tmp.columns else 0.0
-    confidence = float(np.clip(mean_score * sign_consistency * dispersion_factor * (0.5 + mean_effect_conf), 0.0, 1.0))
+    confidence = float(np.clip(mean_score * sign_consistency * dispersion_factor * mean_effect_conf, 0.0, 1.0))
     norm_w = weights / max(float(weights.sum()), 1e-12)
     effective_n = float(1.0 / max(float(np.sum(norm_w * norm_w)), 1e-12))
+    balance_col = f"causal_balance_after_{horizon_days}d"
+    overlap_col = f"causal_propensity_overlap_{horizon_days}d"
     return signal, confidence, {
         "n_outcomes": float(len(tmp)),
         "causal_enabled": 1.0,
         "causal_effect_column_used": 1.0,
+        "causal_estimator_doubly_robust": 1.0,
+        "causal_estimator_multiclass_propensity": float(top.loc[valid_estimator, estimator_col].astype(str).eq("doubly_robust_multiclass_propensity").any()),
         "causal_column_mean_effect": float(mean_effect),
         "causal_column_effect_dispersion": dispersion,
         "causal_column_effect_strength": effect_strength,
         "causal_column_sign_consistency": float(sign_consistency),
         "causal_column_mean_confidence": mean_effect_conf,
+        "causal_column_mean_validity": float(pd.to_numeric(tmp[validity_col], errors="coerce").mean()) if validity_col in tmp.columns else np.nan,
+        "causal_column_mean_balance_after": float(pd.to_numeric(tmp[balance_col], errors="coerce").mean()) if balance_col in tmp.columns else np.nan,
+        "causal_column_mean_propensity_overlap": float(pd.to_numeric(tmp[overlap_col], errors="coerce").mean()) if overlap_col in tmp.columns else np.nan,
         "causal_effective_treated": effective_n,
     }
 
@@ -287,15 +305,33 @@ def aggregate_causal_memory_outcomes(
         effect_result = aggregate_causal_effect_column(top, horizon_days, cfg)
         if effect_result is not None:
             return effect_result
-
-    target_col = f"realised_ret_{horizon_days}d"
-    if top.empty or pool.empty or target_col not in top.columns or target_col not in pool.columns:
-        return aggregate_memory_outcomes(
+        signal, confidence, diag = aggregate_memory_outcomes(
             top,
             horizon_days=horizon_days,
             min_effect_abs_return=cfg.min_effect_abs_return,
             dispersion_penalty=cfg.dispersion_penalty,
         )
+        return signal, confidence, {
+            **diag,
+            "causal_enabled": 0.0,
+            "causal_requested": 1.0,
+            "causal_fallback_reason": "missing_doubly_robust_effect_columns",
+        }
+
+    target_col = f"realised_ret_{horizon_days}d"
+    if top.empty or pool.empty or target_col not in top.columns or target_col not in pool.columns:
+        signal, confidence, diag = aggregate_memory_outcomes(
+            top,
+            horizon_days=horizon_days,
+            min_effect_abs_return=cfg.min_effect_abs_return,
+            dispersion_penalty=cfg.dispersion_penalty,
+        )
+        return signal, confidence, {
+            **diag,
+            "causal_enabled": 0.0,
+            "causal_requested": 1.0,
+            "causal_fallback_reason": "missing_outcome_columns",
+        }
 
     treated = top.copy()
     treated = treated[pd.to_numeric(treated.get("event_sim", 0.0), errors="coerce").fillna(0.0)
@@ -304,12 +340,18 @@ def aggregate_causal_memory_outcomes(
     treated["retrieval_weight"] = pd.to_numeric(treated.get("retrieval_weight", 0.0), errors="coerce").fillna(0.0).clip(lower=0.0)
     treated = treated.dropna(subset=[target_col])
     if treated.empty:
-        return aggregate_memory_outcomes(
+        signal, confidence, diag = aggregate_memory_outcomes(
             top,
             horizon_days=horizon_days,
             min_effect_abs_return=cfg.min_effect_abs_return,
             dispersion_penalty=cfg.dispersion_penalty,
         )
+        return signal, confidence, {
+            **diag,
+            "causal_enabled": 0.0,
+            "causal_requested": 1.0,
+            "causal_fallback_reason": "no_treated_cases",
+        }
 
     controls = pool.copy()
     controls = controls[pd.to_numeric(controls.get("event_sim", 0.0), errors="coerce").fillna(0.0)
@@ -317,12 +359,19 @@ def aggregate_causal_memory_outcomes(
     controls[target_col] = pd.to_numeric(controls[target_col], errors="coerce")
     controls = controls.dropna(subset=[target_col])
     if len(controls) < int(cfg.causal_min_controls):
-        return aggregate_memory_outcomes(
+        signal, confidence, diag = aggregate_memory_outcomes(
             top,
             horizon_days=horizon_days,
             min_effect_abs_return=cfg.min_effect_abs_return,
             dispersion_penalty=cfg.dispersion_penalty,
         )
+        return signal, confidence, {
+            **diag,
+            "causal_enabled": 0.0,
+            "causal_requested": 1.0,
+            "causal_fallback_reason": "insufficient_controls",
+            "causal_n_controls_available": float(len(controls)),
+        }
 
     control_rank = pd.to_numeric(controls.get("context_score", 0.0), errors="coerce").fillna(0.0).clip(lower=0.0)
     if float(control_rank.sum()) < 1e-12:

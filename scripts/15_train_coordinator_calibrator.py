@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from src.agents.coordinator_calibrator import CoordinatorCalibrator, CoordinatorCalibratorConfig, feature_frame
+from src.eval.prediction_metrics import ic_score, rank_ic_score
 from src.utils import ensure_dir, get_logger, load_yaml
 
 log = get_logger("scripts.15_train_coordinator_calibrator")
@@ -34,17 +35,16 @@ def _agent_features(agent_log: pd.DataFrame) -> pd.DataFrame:
             elif et == "memory":
                 row["memory_score"] = float(msg.get("score", 0.0) or 0.0)
                 row["memory_confidence"] = float(msg.get("confidence", 0.0) or 0.0)
+                row["memory_causal_validity"] = float(msg.get("memory_causal_column_mean_validity", 0.0) or 0.0)
+                row["memory_causal_confidence"] = float(msg.get("memory_causal_column_mean_confidence", 0.0) or 0.0)
+                row["memory_causal_balance_after"] = float(msg.get("memory_causal_column_mean_balance_after", 0.0) or 0.0)
+                row["memory_causal_propensity_overlap"] = float(msg.get("memory_causal_column_mean_propensity_overlap", 0.0) or 0.0)
+                row["memory_x_causal_validity"] = row["memory_score"] * row["memory_causal_validity"]
             elif et == "risk":
                 row["risk_score"] = float(msg.get("risk_score", 0.0) or 0.0)
         row["n_agents"] = float(len(g))
         rows.append(row)
     return pd.DataFrame(rows)
-
-
-def _rank_ic(pred: pd.Series, target: pd.Series) -> float:
-    if len(pred) < 3:
-        return float("nan")
-    return float(pred.rank().corr(target.rank()))
 
 
 def _calibration_bins(pred: pd.Series, target: pd.Series, n_bins: int = 5) -> list[dict]:
@@ -110,8 +110,8 @@ def main() -> int:
         "date_start": str(pred["datetime"].min()) if len(pred) else None,
         "date_end": str(pred["datetime"].max()) if len(pred) else None,
         "direction_accuracy": float((direction_true == direction_pred).mean()) if len(pred) else float("nan"),
-        "ic": float(fitted.corr(y)) if len(pred) > 2 else float("nan"),
-        "rank_ic": _rank_ic(fitted, y),
+        "ic": ic_score(y.to_numpy(dtype=float), fitted.to_numpy(dtype=float)),
+        "rank_ic": rank_ic_score(y.to_numpy(dtype=float), fitted.to_numpy(dtype=float)),
         "calibration_bins": _calibration_bins(fitted, y),
     }
 

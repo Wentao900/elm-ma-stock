@@ -1,0 +1,22 @@
+\begin{tabular}{lllllllllll}
+\toprule
+target\_view & run & model & ic & rank\_ic & direction\_acc & mcc & sharpe & ls\_alpha\_sharpe & decile\_spread\_mean & n\_test \\
+\midrule
+native\_abnormal & elm\_ma\_original & elm\_ma\_original & 0.0517 & 0.0532 & 0.5357 & 0.0649 & 3.9271 & 1.4671 & 0.0060 & 4029 \\
+native\_abnormal & elm\_ma\_local\_causal & elm\_ma\_local\_causal & 0.0365 & 0.0359 & 0.5337 & 0.0600 & 3.7771 & 0.2973 & 0.0027 & 4029 \\
+native\_abnormal & lightgbm\_abnormal\_s1 & lightgbm\_abnormal & 0.0460 & 0.0480 & 0.5071 & 0.0136 & 0.8350 & 0.3682 & 0.0030 & 4029 \\
+native\_abnormal & lightgbm\_abnormal\_s2 & lightgbm\_abnormal & 0.0500 & 0.0434 & 0.5185 & 0.0355 & 0.8513 & 0.4991 & 0.0033 & 4029 \\
+native\_abnormal & lightgbm\_abnormal\_s3 & lightgbm\_abnormal & 0.0550 & 0.0527 & 0.5120 & 0.0234 & 0.8917 & 0.2030 & 0.0025 & 4029 \\
+native\_abnormal & xgboost\_abnormal\_s1 & xgboost\_abnormal\_s1 & 0.0589 & 0.0470 & 0.5110 & 0.0216 & 0.5669 & -0.0808 & 0.0018 & 4029 \\
+native\_abnormal & xgboost\_abnormal\_s2 & xgboost\_abnormal\_s2 & 0.0710 & 0.0611 & 0.5128 & 0.0245 & 1.2554 & 1.6682 & 0.0060 & 4029 \\
+native\_abnormal & xgboost\_abnormal\_s3 & xgboost\_abnormal\_s3 & 0.0890 & 0.0774 & 0.5220 & 0.0426 & 2.3757 & 2.4580 & 0.0089 & 4029 \\
+raw\_return & elm\_ma\_original & elm\_ma\_original & 0.0517 & 0.0532 & 0.5357 & 0.0649 & 3.9271 & 1.4671 & 0.0060 & 4029 \\
+raw\_return & elm\_ma\_local\_causal & elm\_ma\_local\_causal & 0.0365 & 0.0359 & 0.5337 & 0.0600 & 3.7771 & 0.2973 & 0.0027 & 4029 \\
+raw\_return & lightgbm\_abnormal\_s1 & lightgbm\_abnormal & 0.0460 & 0.0480 & 0.5070 & 0.0149 & 1.4864 & 0.3199 & 0.0028 & 4029 \\
+raw\_return & lightgbm\_abnormal\_s2 & lightgbm\_abnormal & 0.0500 & 0.0434 & 0.5187 & 0.0400 & 0.7973 & 0.4521 & 0.0031 & 4029 \\
+raw\_return & lightgbm\_abnormal\_s3 & lightgbm\_abnormal & 0.0550 & 0.0527 & 0.5137 & 0.0287 & 0.8811 & 0.1560 & 0.0024 & 4029 \\
+raw\_return & xgboost\_abnormal\_s1 & xgboost\_abnormal\_s1 & 0.0589 & 0.0470 & 0.5260 & 0.0528 & 1.0360 & -0.1259 & 0.0017 & 4029 \\
+raw\_return & xgboost\_abnormal\_s2 & xgboost\_abnormal\_s2 & 0.0710 & 0.0611 & 0.5092 & 0.0204 & 0.7383 & 1.6162 & 0.0057 & 4029 \\
+raw\_return & xgboost\_abnormal\_s3 & xgboost\_abnormal\_s3 & 0.0890 & 0.0774 & 0.5287 & 0.0599 & 1.4614 & 2.4133 & 0.0084 & 4029 \\
+\bottomrule
+\end{tabular}

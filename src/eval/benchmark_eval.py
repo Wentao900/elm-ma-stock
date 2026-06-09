@@ -73,11 +73,17 @@ def evaluate_prediction_frame(
     decile_cfg: Optional[dict] = None,
     price_features: Optional[pd.DataFrame] = None,
     universe_config: Optional[str] = None,
+    target_mode: str = "auto",
 ) -> Dict[str, object]:
     """Full benchmark bundle for one prediction parquet."""
-    target_col = _resolve_target_col(pred_df, horizon)
-    if target_col != "target" and "target" not in pred_df.columns:
-        pred_df = pred_df.rename(columns={target_col: "target"})
+    if target_mode == "abnormal" and f"target_abnormal_ret_{horizon}d" in pred_df.columns:
+        target_col = f"target_abnormal_ret_{horizon}d"
+    elif target_mode == "raw" and f"raw_target_ret_{horizon}d" in pred_df.columns:
+        target_col = f"raw_target_ret_{horizon}d"
+    else:
+        target_col = _resolve_target_col(pred_df, horizon)
+    if target_col != "target":
+        pred_df = pred_df.drop(columns=["target"], errors="ignore").rename(columns={target_col: "target"})
         target_col = "target"
 
     test = filter_test_split(pred_df, split_cfg)
@@ -189,7 +195,11 @@ def aggregate_seed_metrics(rows: List[Dict[str, object]],
     if df.empty:
         return df
     num_cols = df.select_dtypes(include=[np.number]).columns.tolist()
-    skip = {"horizon", "seed", "n_test", "n_instruments", "direction_n", "n_ic_days"}
+    skip = {
+        "horizon", "seed", "n_test", "n_instruments", "direction_n",
+        "n_ic_days", "n_rank_ic_days", "n_skipped_ic_days",
+        "n_skipped_rank_ic_days", "n_total_ic_days",
+    }
     num_cols = [c for c in num_cols if c not in skip]
     grouped = df.groupby(list(group_keys), dropna=False)
     mean = grouped[num_cols].mean().add_suffix("_mean")

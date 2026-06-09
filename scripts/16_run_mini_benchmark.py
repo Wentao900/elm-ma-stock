@@ -64,6 +64,7 @@ def main() -> int:
     ap.add_argument("--config", default="configs/benchmark.yaml")
     ap.add_argument("--backtest_config", default="configs/backtest.yaml")
     ap.add_argument("--horizon", type=int, default=None)
+    ap.add_argument("--target-mode", choices=["auto", "raw", "abnormal"], default="auto")
     args = ap.parse_args()
 
     bench = load_yaml(args.config)
@@ -91,6 +92,7 @@ def main() -> int:
             decile_cfg=bench.get("decile"),
             price_features=price_features,
             universe_config=paths.get("universe_config"),
+            target_mode=args.target_mode,
         )
         if "seed" not in m:
             if "_s" in run_name and run_name.split("_s")[-1].isdigit():

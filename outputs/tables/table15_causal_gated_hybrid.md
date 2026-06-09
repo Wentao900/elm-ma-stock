@@ -1,0 +1,3 @@
+| run                          |   n_test |        ic |   rank_ic |   direction_acc |      mcc |   sharpe |   ls_alpha_sharpe |   gate_coverage |   causal_validity_threshold | threshold_source       | validation_start    | validation_end   |
+|:-----------------------------|---------:|----------:|----------:|----------------:|---------:|---------:|------------------:|----------------:|----------------------------:|:-----------------------|:--------------------|:-----------------|
+| elm_ma_causal_gated_valfixed |     4029 | 0.0503216 | 0.0534402 |        0.534983 | 0.062942 |  3.93238 |           1.34876 |        0.147431 |                  0.00798178 | validation_memory_bank | 2023-07-01 00:00:00 | 2023-12-31       |
