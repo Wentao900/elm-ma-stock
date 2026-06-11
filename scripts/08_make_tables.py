@@ -306,6 +306,36 @@ def _table_rank_overlay_alpha_newey_west(metrics_dir: Path) -> Optional[pd.DataF
     ])
 
 
+def _table_activation_error_by_year(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "activation_error_by_year_h5_rank_overlay_2021_2024.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "year", "activated_n", "residual_direction_hit_rate", "rank_move_help_rate",
+        "target_direction_hit_rate", "mean_tstat", "mean_similarity", "mean_confidence",
+    ])
+
+
+def _table_activation_error_by_event_type(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "activation_error_by_event_type_h5_rank_overlay_2021_2024.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "event_type", "activated_n", "residual_direction_hit_rate", "rank_move_help_rate",
+        "target_direction_hit_rate", "mean_tstat", "mean_similarity", "mean_confidence",
+    ])
+
+
+def _table_activation_error_by_horizon(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "activation_error_by_horizon_h5_rank_overlay_2021_2024.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "impact_horizon", "activated_n", "residual_direction_hit_rate", "rank_move_help_rate",
+        "target_direction_hit_rate", "mean_tstat", "mean_similarity", "mean_confidence",
+    ])
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--metrics_dir", default="outputs/metrics")
@@ -353,6 +383,9 @@ def main() -> int:
     _write_table(_table_time_series_alpha_newey_west(metrics_dir), out_dir, "table60_time_series_alpha_newey_west", args.latex)
     _write_table(_table_rank_overlay_rank_ic_newey_west(metrics_dir), out_dir, "table61_rank_overlay_rank_ic_newey_west", args.latex)
     _write_table(_table_rank_overlay_alpha_newey_west(metrics_dir), out_dir, "table62_rank_overlay_alpha_newey_west", args.latex)
+    _write_table(_table_activation_error_by_year(metrics_dir), out_dir, "table63_activation_error_by_year", args.latex)
+    _write_table(_table_activation_error_by_event_type(metrics_dir), out_dir, "table64_activation_error_by_event_type", args.latex)
+    _write_table(_table_activation_error_by_horizon(metrics_dir), out_dir, "table65_activation_error_by_horizon", args.latex)
     return 0
 
 
