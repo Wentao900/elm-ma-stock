@@ -286,6 +286,26 @@ def _table_time_series_alpha_newey_west(metrics_dir: Path) -> Optional[pd.DataFr
     ])
 
 
+def _table_rank_overlay_rank_ic_newey_west(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "time_series_rank_ic_newey_west_h5_rank_overlay_2021_2024.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "horizon", "bucket", "n", "n_days", "mean_daily_rank_ic_improvement",
+        "newey_west_lag", "newey_west_t", "p_value", "win_rate",
+    ])
+
+
+def _table_rank_overlay_alpha_newey_west(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "time_series_alpha_newey_west_h5_rank_overlay_2021_2024.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "horizon", "bucket", "n", "n_days", "mean_daily_ls_alpha_improvement",
+        "newey_west_lag", "newey_west_t", "p_value", "win_rate",
+    ])
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--metrics_dir", default="outputs/metrics")
@@ -331,6 +351,8 @@ def main() -> int:
     _write_table(_table_event_memory_dataset_audit(metrics_dir), out_dir, "table58_event_memory_dataset_audit", args.latex)
     _write_table(_table_time_series_forecast_tests(metrics_dir), out_dir, "table59_time_series_forecast_tests", args.latex)
     _write_table(_table_time_series_alpha_newey_west(metrics_dir), out_dir, "table60_time_series_alpha_newey_west", args.latex)
+    _write_table(_table_rank_overlay_rank_ic_newey_west(metrics_dir), out_dir, "table61_rank_overlay_rank_ic_newey_west", args.latex)
+    _write_table(_table_rank_overlay_alpha_newey_west(metrics_dir), out_dir, "table62_rank_overlay_alpha_newey_west", args.latex)
     return 0
 
 

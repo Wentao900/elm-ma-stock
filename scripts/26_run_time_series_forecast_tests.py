@@ -114,30 +114,46 @@ def _daily_ls_diff(aligned: pd.DataFrame, transaction_cost_bps: float) -> pd.Ser
     return (r_ls - q_ls).dropna().rename("ls_alpha_improvement")
 
 
-def build_tests(qlib: pd.DataFrame, residual: pd.DataFrame, bucket_panel: pd.DataFrame, backtest_cfg: dict, args: argparse.Namespace) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _daily_rank_ic_diff(aligned: pd.DataFrame) -> pd.Series:
+    rows = []
+    for dt, g in aligned.groupby("datetime"):
+        if len(g) < 3:
+            continue
+        q = g["target"].rank(method="average").corr(g["qlib_pred"].rank(method="average"))
+        r = g["target"].rank(method="average").corr(g["residual_pred"].rank(method="average"))
+        if np.isfinite(q) and np.isfinite(r):
+            rows.append((dt, float(r - q)))
+    if not rows:
+        return pd.Series(dtype=float, name="rank_ic_improvement")
+    return pd.Series({dt: val for dt, val in rows}, name="rank_ic_improvement")
+
+
+def build_tests(qlib: pd.DataFrame, residual: pd.DataFrame, bucket_panel: pd.DataFrame, backtest_cfg: dict, args: argparse.Namespace) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     forecast_rows = []
     alpha_rows = []
+    rank_ic_rows = []
     lag = args.newey_west_lag if args.newey_west_lag is not None else max(args.horizon - 1, 0)
     for bucket in BUCKETS:
         keys = bucket_panel.loc[bucket_panel[bucket], ["datetime", "instrument"]]
         aligned = _align(qlib, residual, keys)
-        for metric in LOSS_METRICS:
-            diff = _daily_loss_diff(aligned, metric) if not aligned.empty else pd.Series(dtype=float)
-            t_stat, p_value, se = _newey_west_t(diff, lag)
-            mean = float(diff.mean()) if not diff.empty else float("nan")
-            forecast_rows.append({
-                "horizon": args.horizon,
-                "bucket": bucket,
-                "loss_metric": metric,
-                "n": int(len(aligned)),
-                "n_days": int(diff.count()),
-                "mean_loss_improvement": mean,
-                "newey_west_lag": lag,
-                "newey_west_se": se,
-                "newey_west_t": t_stat,
-                "p_value": p_value,
-                "direction": "positive_means_residual_better",
-            })
+        if not args.score_only:
+            for metric in LOSS_METRICS:
+                diff = _daily_loss_diff(aligned, metric) if not aligned.empty else pd.Series(dtype=float)
+                t_stat, p_value, se = _newey_west_t(diff, lag)
+                mean = float(diff.mean()) if not diff.empty else float("nan")
+                forecast_rows.append({
+                    "horizon": args.horizon,
+                    "bucket": bucket,
+                    "loss_metric": metric,
+                    "n": int(len(aligned)),
+                    "n_days": int(diff.count()),
+                    "mean_loss_improvement": mean,
+                    "newey_west_lag": lag,
+                    "newey_west_se": se,
+                    "newey_west_t": t_stat,
+                    "p_value": p_value,
+                    "direction": "positive_means_residual_better",
+                })
         ls_diff = _daily_ls_diff(aligned, float(backtest_cfg.get("transaction_cost_bps", 10))) if not aligned.empty else pd.Series(dtype=float)
         t_stat, p_value, se = _newey_west_t(ls_diff, lag)
         alpha_rows.append({
@@ -152,7 +168,21 @@ def build_tests(qlib: pd.DataFrame, residual: pd.DataFrame, bucket_panel: pd.Dat
             "p_value": p_value,
             "win_rate": float((ls_diff > 0).mean()) if not ls_diff.empty else float("nan"),
         })
-    return pd.DataFrame(forecast_rows), pd.DataFrame(alpha_rows)
+        rank_diff = _daily_rank_ic_diff(aligned) if not aligned.empty else pd.Series(dtype=float)
+        t_stat, p_value, se = _newey_west_t(rank_diff, lag)
+        rank_ic_rows.append({
+            "horizon": args.horizon,
+            "bucket": bucket,
+            "n": int(len(aligned)),
+            "n_days": int(rank_diff.count()),
+            "mean_daily_rank_ic_improvement": float(rank_diff.mean()) if not rank_diff.empty else float("nan"),
+            "newey_west_lag": lag,
+            "newey_west_se": se,
+            "newey_west_t": t_stat,
+            "p_value": p_value,
+            "win_rate": float((rank_diff > 0).mean()) if not rank_diff.empty else float("nan"),
+        })
+    return pd.DataFrame(forecast_rows), pd.DataFrame(alpha_rows), pd.DataFrame(rank_ic_rows)
 
 
 def _write_csv(df: pd.DataFrame, path: Path) -> None:
@@ -173,6 +203,8 @@ def main() -> int:
     ap.add_argument("--directional-threshold", type=float, default=0.12)
     ap.add_argument("--abnormal-z", type=float, default=1.5)
     ap.add_argument("--newey-west-lag", type=int, default=None)
+    ap.add_argument("--output-tag", default="")
+    ap.add_argument("--score-only", action="store_true", help="skip point forecast loss tests for rank/score-only predictions")
     args = ap.parse_args()
 
     agent_cfg = load_yaml(args.agent_config)
@@ -181,10 +213,12 @@ def main() -> int:
     qlib = _normalise_pred(Path(args.qlib_prediction), args.horizon)
     residual = _normalise_pred(Path(args.residual_prediction), args.horizon)
     panel = _bucket_panel(qlib, events, args)
-    forecast, alpha = build_tests(qlib, residual, panel, backtest_cfg, args)
+    forecast, alpha, rank_ic = build_tests(qlib, residual, panel, backtest_cfg, args)
     out_dir = Path("outputs/metrics")
-    _write_csv(forecast, out_dir / f"time_series_forecast_tests_h{args.horizon}.csv")
-    _write_csv(alpha, out_dir / f"time_series_alpha_newey_west_h{args.horizon}.csv")
+    tag = f"_{args.output_tag}" if args.output_tag else ""
+    _write_csv(forecast, out_dir / f"time_series_forecast_tests_h{args.horizon}{tag}.csv")
+    _write_csv(alpha, out_dir / f"time_series_alpha_newey_west_h{args.horizon}{tag}.csv")
+    _write_csv(rank_ic, out_dir / f"time_series_rank_ic_newey_west_h{args.horizon}{tag}.csv")
     return 0
 
 

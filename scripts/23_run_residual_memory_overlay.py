@@ -133,6 +133,21 @@ def _batched_residual_memory(
     return pd.DataFrame(rows)
 
 
+def _daily_zscore(s: pd.Series) -> pd.Series:
+    vals = pd.to_numeric(s, errors="coerce").fillna(0.0)
+    std = float(vals.std(ddof=0))
+    if std < 1e-12:
+        return vals * 0.0
+    return (vals - float(vals.mean())) / std
+
+
+def _daily_rank_score(s: pd.Series) -> pd.Series:
+    vals = pd.to_numeric(s, errors="coerce").fillna(0.0)
+    if vals.nunique(dropna=False) <= 1:
+        return vals * 0.0
+    return vals.rank(method="average", pct=True) * 2.0 - 1.0
+
+
 def _make_predictions(qlib: pd.DataFrame, residual: pd.DataFrame, high_quality_keys: pd.DataFrame) -> dict[str, pd.DataFrame]:
     base = qlib.merge(residual, on=["datetime", "instrument"], how="left")
     numeric_cols = ["memory_residual", "memory_confidence", "mean_similarity", "n_matches", "residual_tstat", "residual_effective_n"]
@@ -161,6 +176,17 @@ def _make_predictions(qlib: pd.DataFrame, residual: pd.DataFrame, high_quality_k
     )
     significant["qlib_pred"] = base["y_pred"]
 
+    rank_overlay = base.copy()
+    rank_overlay["activated"] = rank_overlay["high_quality"] & rank_overlay["residual_significant"]
+    rank_overlay["qlib_rank_score"] = rank_overlay.groupby("datetime")["y_pred"].transform(_daily_zscore)
+    rank_overlay["memory_rank_score"] = rank_overlay.groupby("datetime")["memory_residual"].transform(_daily_rank_score)
+    rank_overlay["y_pred"] = rank_overlay["qlib_rank_score"] + np.where(
+        rank_overlay["activated"],
+        rank_overlay["memory_rank_score"],
+        0.0,
+    )
+    rank_overlay["qlib_pred"] = rank_overlay["qlib_rank_score"]
+
     cols = [
         "datetime", "instrument", "target", "y_pred", "qlib_pred", "memory_residual",
         "memory_confidence", "mean_similarity", "n_matches", "high_quality",
@@ -171,6 +197,7 @@ def _make_predictions(qlib: pd.DataFrame, residual: pd.DataFrame, high_quality_k
         "residual_memory_overlay": pred[cols[:-1]],
         "residual_memory_gated": gated[cols[:-1]],
         "residual_memory_significant": significant[cols],
+        "residual_memory_rank_overlay": rank_overlay[cols],
     }
 
 
@@ -182,44 +209,46 @@ def _metric_value(metrics: pd.DataFrame, model: str, bucket: str, col: str) -> f
 
 
 def _make_significant_diagnostics(pred_map: dict[str, pd.DataFrame], bucket_panel: pd.DataFrame, metrics: pd.DataFrame, horizon: int) -> pd.DataFrame:
-    sig = pred_map["residual_memory_significant"].copy()
     buckets = ["all", "event_available", "high_confidence", "directional", "abnormal", "high_quality", "low_quality_event", "non_event"]
     rows = []
-    for bucket in buckets:
-        keys = bucket_panel.loc[bucket_panel[bucket], ["datetime", "instrument"]]
-        df = keys.merge(sig, on=["datetime", "instrument"], how="inner")
-        n = len(df)
-        activated = df["activated"].eq(True) if n else pd.Series(dtype=bool)
-        active_df = df.loc[activated]
-        qlib_ic = _metric_value(metrics, "qlib_backbone", bucket, "ic_cs")
-        sig_ic = _metric_value(metrics, "residual_memory_significant", bucket, "ic_cs")
-        qlib_rank_ic = _metric_value(metrics, "qlib_backbone", bucket, "rank_ic")
-        sig_rank_ic = _metric_value(metrics, "residual_memory_significant", bucket, "rank_ic")
-        qlib_ls = _metric_value(metrics, "qlib_backbone", bucket, "ls_alpha_sharpe")
-        sig_ls = _metric_value(metrics, "residual_memory_significant", bucket, "ls_alpha_sharpe")
-        rows.append({
-            "horizon": horizon,
-            "bucket": bucket,
-            "n": n,
-            "activated_n": int(activated.sum()) if n else 0,
-            "activation_rate": float(activated.mean()) if n else 0.0,
-            "mean_abs_memory_residual": float(df["memory_residual"].abs().mean()) if n else float("nan"),
-            "mean_abs_applied_delta": float((df["y_pred"] - df["qlib_pred"]).abs().mean()) if n else float("nan"),
-            "active_mean_abs_delta": float((active_df["y_pred"] - active_df["qlib_pred"]).abs().mean()) if not active_df.empty else 0.0,
-            "active_mean_abs_tstat": float(active_df["residual_tstat"].abs().mean()) if not active_df.empty else 0.0,
-            "active_mean_effective_n": float(active_df["residual_effective_n"].mean()) if not active_df.empty else 0.0,
-            "active_mean_similarity": float(active_df["mean_similarity"].mean()) if not active_df.empty else 0.0,
-            "active_mean_n_matches": float(active_df["n_matches"].mean()) if not active_df.empty else 0.0,
-            "qlib_ic_cs": qlib_ic,
-            "significant_ic_cs": sig_ic,
-            "delta_ic_cs": sig_ic - qlib_ic,
-            "qlib_rank_ic": qlib_rank_ic,
-            "significant_rank_ic": sig_rank_ic,
-            "delta_rank_ic": sig_rank_ic - qlib_rank_ic,
-            "qlib_ls_alpha_sharpe": qlib_ls,
-            "significant_ls_alpha_sharpe": sig_ls,
-            "delta_ls_alpha_sharpe": sig_ls - qlib_ls,
-        })
+    for model_name in ["residual_memory_significant", "residual_memory_rank_overlay"]:
+        sig = pred_map[model_name].copy()
+        for bucket in buckets:
+            keys = bucket_panel.loc[bucket_panel[bucket], ["datetime", "instrument"]]
+            df = keys.merge(sig, on=["datetime", "instrument"], how="inner")
+            n = len(df)
+            activated = df["activated"].eq(True) if n else pd.Series(dtype=bool)
+            active_df = df.loc[activated]
+            qlib_ic = _metric_value(metrics, "qlib_backbone", bucket, "ic_cs")
+            sig_ic = _metric_value(metrics, model_name, bucket, "ic_cs")
+            qlib_rank_ic = _metric_value(metrics, "qlib_backbone", bucket, "rank_ic")
+            sig_rank_ic = _metric_value(metrics, model_name, bucket, "rank_ic")
+            qlib_ls = _metric_value(metrics, "qlib_backbone", bucket, "ls_alpha_sharpe")
+            sig_ls = _metric_value(metrics, model_name, bucket, "ls_alpha_sharpe")
+            rows.append({
+                "horizon": horizon,
+                "model": model_name,
+                "bucket": bucket,
+                "n": n,
+                "activated_n": int(activated.sum()) if n else 0,
+                "activation_rate": float(activated.mean()) if n else 0.0,
+                "mean_abs_memory_residual": float(df["memory_residual"].abs().mean()) if n else float("nan"),
+                "mean_abs_applied_delta": float((df["y_pred"] - df["qlib_pred"]).abs().mean()) if n else float("nan"),
+                "active_mean_abs_delta": float((active_df["y_pred"] - active_df["qlib_pred"]).abs().mean()) if not active_df.empty else 0.0,
+                "active_mean_abs_tstat": float(active_df["residual_tstat"].abs().mean()) if not active_df.empty else 0.0,
+                "active_mean_effective_n": float(active_df["residual_effective_n"].mean()) if not active_df.empty else 0.0,
+                "active_mean_similarity": float(active_df["mean_similarity"].mean()) if not active_df.empty else 0.0,
+                "active_mean_n_matches": float(active_df["n_matches"].mean()) if not active_df.empty else 0.0,
+                "qlib_ic_cs": qlib_ic,
+                "significant_ic_cs": sig_ic,
+                "delta_ic_cs": sig_ic - qlib_ic,
+                "qlib_rank_ic": qlib_rank_ic,
+                "significant_rank_ic": sig_rank_ic,
+                "delta_rank_ic": sig_rank_ic - qlib_rank_ic,
+                "qlib_ls_alpha_sharpe": qlib_ls,
+                "significant_ls_alpha_sharpe": sig_ls,
+                "delta_ls_alpha_sharpe": sig_ls - qlib_ls,
+            })
     return pd.DataFrame(rows)
 
 
