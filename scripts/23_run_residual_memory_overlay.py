@@ -71,6 +71,7 @@ def _batched_residual_memory(
         return pd.DataFrame(columns=[
             "datetime", "instrument", "memory_residual", "memory_confidence", "mean_similarity",
             "n_matches", "residual_tstat", "residual_effective_n", "residual_significant",
+            "event_type", "impact_direction", "impact_horizon",
         ])
     available_dates = pd.to_datetime(memory_bank["outcome_available_date"]).to_numpy(dtype="datetime64[ns]")
     residuals = memory_bank["residual_ret"].to_numpy(dtype=np.float32)
@@ -78,6 +79,9 @@ def _batched_residual_memory(
     q_dates = pd.to_datetime(query_df["datetime"]).to_numpy(dtype="datetime64[ns]")
     q_inst = query_df["instrument"].astype(str).to_numpy()
     q_quality = query_df["query_quality"].to_numpy(dtype=np.float32)
+    q_event_type = query_df.get("event_type", pd.Series("unknown", index=query_df.index)).fillna("unknown").astype(str).to_numpy()
+    q_impact_direction = query_df.get("impact_direction", pd.Series("unknown", index=query_df.index)).fillna("unknown").astype(str).to_numpy()
+    q_impact_horizon = query_df.get("impact_horizon", pd.Series("unknown", index=query_df.index)).fillna("unknown").astype(str).to_numpy()
     q_mat = query_vectors.astype(np.float32, copy=False)
     rows = []
     for dt in pd.unique(q_dates):
@@ -90,7 +94,10 @@ def _batched_residual_memory(
                              "memory_residual": 0.0, "memory_confidence": 0.0,
                              "mean_similarity": 0.0, "n_matches": 0,
                              "residual_tstat": 0.0, "residual_effective_n": 0.0,
-                             "residual_significant": False})
+                             "residual_significant": False,
+                             "event_type": q_event_type[row_i],
+                             "impact_direction": q_impact_direction[row_i],
+                             "impact_horizon": q_impact_horizon[row_i]})
             continue
         mask = torch.as_tensor(allow, dtype=torch.bool, device=device)
         k = min(top_k, allow_count)
@@ -129,7 +136,10 @@ def _batched_residual_memory(
                              "memory_residual": pred, "memory_confidence": conf,
                              "mean_similarity": mean_sim, "n_matches": int(len(idx_np)),
                              "residual_tstat": tstat, "residual_effective_n": effective_n,
-                             "residual_significant": significant})
+                             "residual_significant": significant,
+                             "event_type": q_event_type[row_i],
+                             "impact_direction": q_impact_direction[row_i],
+                             "impact_horizon": q_impact_horizon[row_i]})
     return pd.DataFrame(rows)
 
 
@@ -152,6 +162,10 @@ def _make_predictions(qlib: pd.DataFrame, residual: pd.DataFrame, high_quality_k
     base = qlib.merge(residual, on=["datetime", "instrument"], how="left")
     numeric_cols = ["memory_residual", "memory_confidence", "mean_similarity", "n_matches", "residual_tstat", "residual_effective_n"]
     base[numeric_cols] = base[numeric_cols].fillna(0.0)
+    for col in ["event_type", "impact_direction", "impact_horizon"]:
+        if col not in base.columns:
+            base[col] = "unknown"
+        base[col] = base[col].fillna("unknown").astype(str)
     base["residual_significant"] = base["residual_significant"].eq(True)
     base = base.merge(high_quality_keys.assign(high_quality=True), on=["datetime", "instrument"], how="left")
     base["high_quality"] = base["high_quality"].eq(True)
@@ -187,17 +201,31 @@ def _make_predictions(qlib: pd.DataFrame, residual: pd.DataFrame, high_quality_k
     )
     rank_overlay["qlib_pred"] = rank_overlay["qlib_rank_score"]
 
+    reliable = base.copy()
+    allowed_event = ~reliable["event_type"].isin(["risk_event", "other", "unknown"])
+    allowed_horizon = reliable["impact_horizon"].isin(["mid_4_10d", "short_1_3d", "intraday"])
+    preferred_lag = reliable["impact_horizon"].eq("mid_4_10d") | reliable["event_type"].isin(["earnings", "litigation"])
+    strong_evidence = (reliable["residual_tstat"].abs() >= 2.5) | (reliable["memory_confidence"] >= 0.30)
+    reliable["activated"] = reliable["high_quality"] & reliable["residual_significant"] & allowed_event & allowed_horizon & preferred_lag & strong_evidence
+    reliable["qlib_rank_score"] = reliable.groupby("datetime")["y_pred"].transform(_daily_zscore)
+    reliable["memory_rank_score"] = reliable.groupby("datetime")["memory_residual"].transform(_daily_rank_score)
+    reliable["y_pred"] = reliable["qlib_rank_score"] + np.where(reliable["activated"], reliable["memory_rank_score"], 0.0)
+    reliable["qlib_pred"] = reliable["qlib_rank_score"]
+
     cols = [
         "datetime", "instrument", "target", "y_pred", "qlib_pred", "memory_residual",
         "memory_confidence", "mean_similarity", "n_matches", "high_quality",
         "residual_tstat", "residual_effective_n", "residual_significant", "activated",
+        "event_type", "impact_direction", "impact_horizon",
     ]
+    base_cols = [c for c in cols if c != "activated"]
     return {
         "qlib_backbone": qlib_base,
-        "residual_memory_overlay": pred[cols[:-1]],
-        "residual_memory_gated": gated[cols[:-1]],
+        "residual_memory_overlay": pred[base_cols],
+        "residual_memory_gated": gated[base_cols],
         "residual_memory_significant": significant[cols],
         "residual_memory_rank_overlay": rank_overlay[cols],
+        "residual_memory_rank_reliable": reliable[cols],
     }
 
 
@@ -211,7 +239,7 @@ def _metric_value(metrics: pd.DataFrame, model: str, bucket: str, col: str) -> f
 def _make_significant_diagnostics(pred_map: dict[str, pd.DataFrame], bucket_panel: pd.DataFrame, metrics: pd.DataFrame, horizon: int) -> pd.DataFrame:
     buckets = ["all", "event_available", "high_confidence", "directional", "abnormal", "high_quality", "low_quality_event", "non_event"]
     rows = []
-    for model_name in ["residual_memory_significant", "residual_memory_rank_overlay"]:
+    for model_name in ["residual_memory_significant", "residual_memory_rank_overlay", "residual_memory_rank_reliable"]:
         sig = pred_map[model_name].copy()
         for bucket in buckets:
             keys = bucket_panel.loc[bucket_panel[bucket], ["datetime", "instrument"]]

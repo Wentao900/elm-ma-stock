@@ -306,6 +306,26 @@ def _table_rank_overlay_alpha_newey_west(metrics_dir: Path) -> Optional[pd.DataF
     ])
 
 
+def _table_reliable_rank_ic_newey_west(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "time_series_rank_ic_newey_west_h5_rank_reliable_2021_2024.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "horizon", "bucket", "n", "n_days", "mean_daily_rank_ic_improvement",
+        "newey_west_lag", "newey_west_t", "p_value", "win_rate",
+    ])
+
+
+def _table_reliable_alpha_newey_west(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "time_series_alpha_newey_west_h5_rank_reliable_2021_2024.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "horizon", "bucket", "n", "n_days", "mean_daily_ls_alpha_improvement",
+        "newey_west_lag", "newey_west_t", "p_value", "win_rate",
+    ])
+
+
 def _table_activation_error_by_year(metrics_dir: Path) -> Optional[pd.DataFrame]:
     df = _table_csv(metrics_dir, "activation_error_by_year_h5_rank_overlay_2021_2024.csv")
     if df is None:
@@ -386,6 +406,8 @@ def main() -> int:
     _write_table(_table_activation_error_by_year(metrics_dir), out_dir, "table63_activation_error_by_year", args.latex)
     _write_table(_table_activation_error_by_event_type(metrics_dir), out_dir, "table64_activation_error_by_event_type", args.latex)
     _write_table(_table_activation_error_by_horizon(metrics_dir), out_dir, "table65_activation_error_by_horizon", args.latex)
+    _write_table(_table_reliable_rank_ic_newey_west(metrics_dir), out_dir, "table66_reliable_rank_ic_newey_west", args.latex)
+    _write_table(_table_reliable_alpha_newey_west(metrics_dir), out_dir, "table67_reliable_alpha_newey_west", args.latex)
     return 0
 
 

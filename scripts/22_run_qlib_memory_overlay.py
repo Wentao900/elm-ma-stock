@@ -202,7 +202,11 @@ def _build_overlay_panel_and_query(
     p = panel[["datetime", "instrument", "target"]].drop_duplicates(["datetime", "instrument"]).copy()
     panel_keys = p[["datetime", "instrument"]].copy()
     panel_keys["lo"] = panel_keys["datetime"] - pd.Timedelta(days=event_window_days)
-    ev = events[["news_id", "instrument", "publish_date", "event_quality", "impact_direction"]].copy()
+    ev_cols = ["news_id", "instrument", "publish_date", "event_quality", "impact_direction"]
+    for col in ["event_type", "impact_horizon"]:
+        if col in events.columns:
+            ev_cols.append(col)
+    ev = events[ev_cols].copy()
     merged = panel_keys.merge(ev, on="instrument", how="inner")
     merged = merged[(merged["publish_date"] >= merged["lo"]) & (merged["publish_date"] <= merged["datetime"])]
     if merged.empty:
@@ -222,7 +226,11 @@ def _build_overlay_panel_and_query(
             query = pd.DataFrame(columns=["datetime", "instrument", "query_quality", "news_id"])
         else:
             idx = qwork.groupby(["datetime", "instrument"], sort=False)["event_quality"].idxmax()
-            query = qwork.loc[idx, ["datetime", "instrument", "news_id", "event_quality"]].rename(
+            query_cols = ["datetime", "instrument", "news_id", "event_quality"]
+            for col in ["event_type", "impact_direction", "impact_horizon"]:
+                if col in qwork.columns:
+                    query_cols.append(col)
+            query = qwork.loc[idx, query_cols].rename(
                 columns={"event_quality": "query_quality"}
             ).reset_index(drop=True)
     out = p.merge(agg, on=["datetime", "instrument"], how="left")
