@@ -69,6 +69,21 @@ variants:
     use_memory: false
     use_risk: true
     use_conflict_penalty: true
+  - name: "memory_only"
+    description: "Only memory-lag retrieval evidence; no numerical, event, or risk vote."
+    use_event: false
+    use_memory: true
+    use_risk: false
+    use_conflict_penalty: false
+    drop_agent: "numerical"
+    coordinator: "single"
+  - name: "simple_hybrid"
+    description: "Simple numerical + memory-lag hybrid without event vote, risk gate, or conflict penalty."
+    use_event: false
+    use_memory: true
+    use_risk: false
+    use_conflict_penalty: false
+    coordinator: "single"
   - name: "no_risk"
     description: "Remove risk agent."
     use_event: true

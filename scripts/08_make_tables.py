@@ -204,6 +204,88 @@ def _table_rolling_benchmark(metrics_dir: Path) -> Optional[pd.DataFrame]:
     return pd.DataFrame([row])
 
 
+def _table_csv(metrics_dir: Path, name: str) -> Optional[pd.DataFrame]:
+    p = metrics_dir / name
+    if not p.exists():
+        return None
+    return pd.read_csv(p)
+
+
+def _table_residual_significance(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "residual_memory_significance_diagnostics_h5.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "horizon", "bucket", "n", "activated_n", "activation_rate",
+        "active_mean_abs_delta", "active_mean_abs_tstat", "active_mean_effective_n",
+        "delta_ic_cs", "delta_rank_ic", "delta_ls_alpha_sharpe",
+    ])
+
+
+def _table_yearly_residual_robustness(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "yearly_residual_memory_robustness_h5.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "year", "horizon", "bucket", "n", "n_days",
+        "delta_ic_cs", "delta_rank_ic", "delta_ls_alpha_sharpe",
+    ])
+
+
+def _table_horizon_residual_robustness(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "horizon_residual_memory_robustness.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "horizon", "bucket", "n", "n_days",
+        "delta_ic_cs", "delta_rank_ic", "delta_ls_alpha_sharpe",
+    ])
+
+
+def _table_paired_alpha_significance(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "paired_alpha_significance_h5.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "horizon", "bucket", "n", "n_days", "mean_daily_ls_delta",
+        "t_stat", "p_value", "ci95_low", "ci95_high", "win_rate",
+    ])
+
+
+def _table_event_memory_dataset_audit(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "event_memory_dataset_audit_h5.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "year", "panel_samples", "panel_symbols", "panel_days",
+        "event_available_rate", "high_confidence_rate", "directional_rate",
+        "ex_ante_shock_rate", "ex_post_abnormal_rate", "low_quality_event_rate",
+        "raw_event_count", "unique_event_clusters", "duplicate_event_rate",
+        "after_close_proxy_rate", "avg_event_quality",
+        "memory_cases_before_year", "memory_unique_instruments_before_year",
+    ])
+
+
+def _table_time_series_forecast_tests(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "time_series_forecast_tests_h5.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "horizon", "bucket", "loss_metric", "n", "n_days",
+        "mean_loss_improvement", "newey_west_lag", "newey_west_t", "p_value",
+    ])
+
+
+def _table_time_series_alpha_newey_west(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "time_series_alpha_newey_west_h5.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "horizon", "bucket", "n", "n_days", "mean_daily_ls_alpha_improvement",
+        "newey_west_lag", "newey_west_t", "p_value", "win_rate",
+    ])
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--metrics_dir", default="outputs/metrics")
@@ -237,6 +319,18 @@ def main() -> int:
     _write_table(_table_mini_benchmark(metrics_dir), out_dir, "table9_mini_benchmark", args.latex)
     _write_table(_table_decile(metrics_dir), out_dir, "table11_decile_alpha", args.latex)
     _write_table(_table_rolling_benchmark(metrics_dir), out_dir, "table10_rolling_benchmark", args.latex)
+    _write_table(_table_csv(metrics_dir, "event_quality_buckets_h5.csv"), out_dir, "table49_event_quality_buckets", args.latex)
+    _write_table(_table_csv(metrics_dir, "memory_contribution_h5.csv"), out_dir, "table50_memory_contribution", args.latex)
+    _write_table(_table_csv(metrics_dir, "low_quality_event_stress_h5.csv"), out_dir, "table51_low_quality_event_stress", args.latex)
+    _write_table(_table_csv(metrics_dir, "qlib_memory_overlay_buckets_h5.csv"), out_dir, "table52_qlib_memory_overlay", args.latex)
+    _write_table(_table_csv(metrics_dir, "residual_memory_overlay_buckets_h5.csv"), out_dir, "table53_residual_memory_overlay", args.latex)
+    _write_table(_table_residual_significance(metrics_dir), out_dir, "table54_residual_memory_significance", args.latex)
+    _write_table(_table_yearly_residual_robustness(metrics_dir), out_dir, "table55_yearly_residual_memory_robustness", args.latex)
+    _write_table(_table_horizon_residual_robustness(metrics_dir), out_dir, "table56_horizon_residual_memory_robustness", args.latex)
+    _write_table(_table_paired_alpha_significance(metrics_dir), out_dir, "table57_paired_alpha_significance", args.latex)
+    _write_table(_table_event_memory_dataset_audit(metrics_dir), out_dir, "table58_event_memory_dataset_audit", args.latex)
+    _write_table(_table_time_series_forecast_tests(metrics_dir), out_dir, "table59_time_series_forecast_tests", args.latex)
+    _write_table(_table_time_series_alpha_newey_west(metrics_dir), out_dir, "table60_time_series_alpha_newey_west", args.latex)
     return 0
 
 

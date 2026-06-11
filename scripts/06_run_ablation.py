@@ -61,6 +61,8 @@ def main() -> int:
     ap.add_argument("--seeds", nargs="*", type=int, default=None)
     ap.add_argument("--backtest", action="store_true",
                     help="run 07_run_backtest after each variant")
+    ap.add_argument("--fast-memory", action="store_true",
+                    help="skip per-sample lag classifier prediction while keeping memory retrieval")
     args = ap.parse_args()
 
     ab_cfg = load_yaml(args.config)
@@ -83,7 +85,7 @@ def main() -> int:
                 v_cfg["paths"]["agent_logs"]  = f"outputs/agent_logs/ablation/{name}"
                 try:
                     log.info("variant=%s h=%d seed=%d", name, h, seed)
-                    _ma._run_for_horizon(h, v_cfg, data_cfg, seed=seed)
+                    _ma._run_for_horizon(h, v_cfg, data_cfg, seed=seed, fast_memory=args.fast_memory)
                 except Exception as exc:
                     log.error("variant %s h=%d failed: %s", name, h, exc)
 
