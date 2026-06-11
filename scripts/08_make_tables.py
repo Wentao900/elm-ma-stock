@@ -346,6 +346,17 @@ def _table_reliable_paired_alpha(metrics_dir: Path) -> Optional[pd.DataFrame]:
     ])
 
 
+def _table_horizon_reliable_lightgbm(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "horizon_reliable_lightgbm_summary.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "experiment", "horizon", "bucket", "n", "n_days",
+        "rank_ic_improvement", "rank_ic_nw_t", "rank_ic_p_value",
+        "ls_alpha_improvement", "ls_alpha_nw_t", "ls_alpha_p_value",
+    ])
+
+
 def _table_activation_error_by_year(metrics_dir: Path) -> Optional[pd.DataFrame]:
     df = _table_csv(metrics_dir, "activation_error_by_year_h5_rank_overlay_2021_2024.csv")
     if df is None:
@@ -430,6 +441,7 @@ def main() -> int:
     _write_table(_table_reliable_alpha_newey_west(metrics_dir), out_dir, "table67_reliable_alpha_newey_west", args.latex)
     _write_table(_table_reliable_yearly_robustness(metrics_dir), out_dir, "table68_reliable_yearly_robustness", args.latex)
     _write_table(_table_reliable_paired_alpha(metrics_dir), out_dir, "table69_reliable_paired_alpha", args.latex)
+    _write_table(_table_horizon_reliable_lightgbm(metrics_dir), out_dir, "table70_horizon_reliable_lightgbm", args.latex)
     return 0
 
 
