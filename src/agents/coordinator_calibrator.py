@@ -36,11 +36,6 @@ _FEATURE_COLUMNS = [
     "event_confidence",
     "memory_score",
     "memory_confidence",
-    "memory_causal_validity",
-    "memory_causal_confidence",
-    "memory_causal_balance_after",
-    "memory_causal_propensity_overlap",
-    "memory_x_causal_validity",
     "risk_score",
     "n_agents",
 ]
@@ -63,11 +58,6 @@ def build_coordination_feature_dict(messages: Iterable[AgentMessage], decision) 
         "event_confidence": 0.0,
         "memory_score": 0.0,
         "memory_confidence": 0.0,
-        "memory_causal_validity": 0.0,
-        "memory_causal_confidence": 0.0,
-        "memory_causal_balance_after": 0.0,
-        "memory_causal_propensity_overlap": 0.0,
-        "memory_x_causal_validity": 0.0,
         "risk_score": float(decision.risk),
         "n_agents": float(len(msg_list)),
     }
@@ -81,12 +71,6 @@ def build_coordination_feature_dict(messages: Iterable[AgentMessage], decision) 
         elif msg.evidence_type == "memory":
             out["memory_score"] = float(msg.score)
             out["memory_confidence"] = float(msg.confidence)
-            meta = msg.metadata or {}
-            out["memory_causal_validity"] = float(meta.get("memory_causal_column_mean_validity", 0.0) or 0.0)
-            out["memory_causal_confidence"] = float(meta.get("memory_causal_column_mean_confidence", 0.0) or 0.0)
-            out["memory_causal_balance_after"] = float(meta.get("memory_causal_column_mean_balance_after", 0.0) or 0.0)
-            out["memory_causal_propensity_overlap"] = float(meta.get("memory_causal_column_mean_propensity_overlap", 0.0) or 0.0)
-            out["memory_x_causal_validity"] = float(msg.score) * out["memory_causal_validity"]
         elif msg.evidence_type == "risk":
             out["risk_score"] = float(msg.risk_score)
     return out

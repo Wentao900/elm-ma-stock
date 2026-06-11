@@ -1,10 +1,9 @@
 """
 Module: src/data/build_targets.py
 
-Spec §9.1: targets are future returns return(t, t+h). Horizons are instrument
-trading bars/sessions, not calendar days. Future values are ONLY used as labels —
-they MUST NOT be fed back as features. The build_samples step is responsible for
-guaranteeing that.
+Spec §9.1: targets are future returns return(t, t+h). Future values are ONLY
+used as labels — they MUST NOT be fed back as features. The build_samples
+step is responsible for guaranteeing that.
 """
 from __future__ import annotations
 

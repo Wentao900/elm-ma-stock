@@ -10,9 +10,7 @@ from .lag_classifier import (
     LAG_TO_HORIZON_DAYS,
     LagClassifier,
     LagClassifierConfig,
-    derive_lag_label_from_effect_curve,
     derive_lag_label_from_realised,
-    derive_lag_labels_from_memory_bank,
 )
 
 __all__ = [
@@ -27,7 +25,5 @@ __all__ = [
     "LAG_TO_HORIZON_DAYS",
     "LagClassifier",
     "LagClassifierConfig",
-    "derive_lag_label_from_effect_curve",
     "derive_lag_label_from_realised",
-    "derive_lag_labels_from_memory_bank",
 ]

@@ -2,13 +2,12 @@
 # StockMem (direction ACC/MCC), plus FINSABER-inspired regime splits.
 #
 # Primary horizon h=5 matches ACT/StockMem 5-day forward return convention.
-# This benchmark is scoped to the CSI300 full-universe event-lag/conflict study.
 
 protocol:
-  name: "elm_ma_event_lag_conflict_csi300"
+  name: "elm_ma_mini_benchmark_v2"
   primary_horizon: 5
   description: >
-    Test-only evaluation on the held-out CSI300 split in configs/data_csi300.yaml.
+    Test-only evaluation on the held-out split in configs/data.yaml.
     IC/RankIC use daily cross-sectional correlation (ACT convention).
     Direction ACC/MCC use sign(y_pred) vs sign(target), excluding zero returns
     (StockMem convention). Decile spread / long-short alpha on cross-section.
@@ -20,16 +19,12 @@ split:
 
 prediction_sets:
   - label: "elm_ma"
-    pattern: "outputs/predictions/csi300/elm_ma_h{h}.parquet"
+    pattern: "outputs/predictions/elm_ma_h{h}.parquet"
     model: "elm_ma"
     seeds: [1]
   - label: "lightgbm"
-    pattern: "outputs/predictions/csi300/baselines/lightgbm_h{h}_s{seed}.parquet"
+    pattern: "outputs/predictions/lightgbm_h{h}_s{seed}.parquet"
     model: "lightgbm"
-    seeds: [1, 2, 3]
-  - label: "xgboost"
-    pattern: "outputs/predictions/csi300/baselines/xgboost_h{h}_s{seed}.parquet"
-    model: "xgboost"
     seeds: [1, 2, 3]
   - label: "ablation"
     pattern: "outputs/predictions/ablation/{variant}/elm_ma_h{h}.parquet"
@@ -41,15 +36,11 @@ ablation:
   seeds: [1]
   variants:
     - numeric_only
-    - numeric_event
-    - numeric_memory
-    - no_memory
-    - core_elm_ma
-    - risk_overlay
-    - no_conflict
-    - simple_vote
+    - llm_event
     - no_event
-    - event_memory
+    - no_memory
+    - no_risk
+    - full_elm_ma
 
 regime:
   lookback_days: 20
@@ -57,7 +48,7 @@ regime:
   bear_threshold: -0.05
 
 decile:
-  n_groups: 10
+  n_groups: 10          # auto-reduced when cross-section < 20 names (17-stock universe → quintiles)
 
 published_refs:
   act_csi300_h20:
@@ -76,8 +67,8 @@ published_refs:
     source: "ACT paper LightGBM baseline CSI300"
 
 paths:
-  price_features: "data/processed/price_features_csi300.parquet"
-  universe_config: "configs/universe_csi300.yaml"
+  price_features: "data/processed/price_features.parquet"
+  universe_config: "configs/universe.yaml"
   metrics_out: "outputs/metrics/mini_benchmark.json"
   summary_csv: "outputs/metrics/mini_benchmark_summary.csv"
   regime_csv: "outputs/metrics/mini_benchmark_regime.csv"

@@ -5,8 +5,7 @@ Spec §8.2 Table 4 — high-conflict subset analysis (V2 enhanced).
 
 Adds quantile-binned analysis (low / medium / high conflict) on top of the
 V1 single-threshold version, so the paper table can show how performance
-degrades as conflict rises. Return metrics are computed after aggregating the
-selected subset to daily portfolio returns.
+degrades as conflict rises.
 """
 from __future__ import annotations
 
@@ -31,13 +30,9 @@ def _slice_metrics(slc: pd.DataFrame, suffix: str) -> Dict[str, float]:
     else:
         out[f"{suffix}_dir_acc"] = float("nan")
     if "net_return" in slc.columns:
-        if "datetime" in slc.columns:
-            returns = slc.groupby("datetime")["net_return"].mean().sort_index()
-        else:
-            returns = slc["net_return"]
-        out[f"{suffix}_cr"] = cumulative_return(returns)
-        out[f"{suffix}_mdd"] = max_drawdown(returns)
-        out[f"{suffix}_sharpe"] = sharpe_ratio(returns)
+        out[f"{suffix}_cr"] = cumulative_return(slc["net_return"])
+        out[f"{suffix}_mdd"] = max_drawdown(slc["net_return"])
+        out[f"{suffix}_sharpe"] = sharpe_ratio(slc["net_return"])
     else:
         out[f"{suffix}_cr"] = float("nan")
         out[f"{suffix}_mdd"] = float("nan")

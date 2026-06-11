@@ -49,8 +49,6 @@ def _phase_prepare(_args: argparse.Namespace) -> None:
 
 def _phase_fetch(args: argparse.Namespace) -> None:
     cmd = [sys.executable, "scripts/00f_fetch_csi300_news.py", "--config", NEWS_CFG]
-    if args.symbols_file:
-        cmd.extend(["--symbols-file", args.symbols_file])
     if args.max_symbols:
         cmd.extend(["--max_symbols", str(args.max_symbols)])
     _run(cmd)
@@ -203,8 +201,6 @@ def main() -> int:
                     help="LLM batch size for checkpointing")
     ap.add_argument("--max-rows", type=int, default=None, help="LLM row cap (debug)")
     ap.add_argument("--max-symbols", type=int, default=None, help="fetch cap (debug)")
-    ap.add_argument("--symbols-file", default=None,
-                    help="explicit CSI300 subset symbol list for fetch phase")
     ap.add_argument("--models", default=None, help="comma-separated models for numeric/neural phases")
     ap.add_argument("--seeds", default=None, help="comma-separated seeds for numeric/neural phases")
     ap.add_argument("--skip-existing", action="store_true")

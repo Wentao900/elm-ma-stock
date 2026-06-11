@@ -28,29 +28,23 @@ spec.loader.exec_module(_ma)   # type: ignore[arg-type]
 def _apply_variant(base_cfg: dict, variant: dict) -> dict:
     cfg = copy.deepcopy(base_cfg)
     a = cfg["agents"]
-    name = variant.get("name", "")
-    if not variant.get("use_numerical", True) or variant.get("drop_agent") == "numerical":
-        a["numerical"]["enable"] = False
     if not variant.get("use_event", True):
         a["event"]["enable"] = False
     if not variant.get("use_memory", True):
         a["memory_lag"]["enable"] = False
     if not variant.get("use_risk", True):
         a["risk"]["enable"] = False
-    if "causal_memory" in variant:
-        a["memory_lag"].setdefault("outcome_aggregation", {})["causal_enable"] = bool(variant["causal_memory"])
-    if name in {"no_conflict", "no_conflict_penalty"} or not variant.get("use_conflict_penalty", True):
+    if not variant.get("use_conflict_penalty", True):
         a["coordinator"]["lambda_conflict"] = 0.0
+    if variant.get("drop_agent") == "numerical":
+        a["numerical"]["enable"] = False
     coord = variant.get("coordinator")
-    if name == "simple_vote":
-        coord = "vote"
     if coord == "single":
         a["coordinator"]["mode"] = "single"
         a["coordinator"]["lambda_conflict"] = 0.0
         a["coordinator"]["mu_risk"] = 0.0
     elif coord == "vote":
         a["coordinator"]["mode"] = "vote"
-        a["coordinator"]["lambda_conflict"] = 0.0
     elif coord == "conflict_aware":
         a["coordinator"]["mode"] = "conflict_aware"
     return cfg
@@ -65,8 +59,6 @@ def main() -> int:
                     help="subset of variant names (default: all in config)")
     ap.add_argument("--horizons", nargs="*", type=int, default=None)
     ap.add_argument("--seeds", nargs="*", type=int, default=None)
-    ap.add_argument("--predictions_dir", default="outputs/predictions/ablation")
-    ap.add_argument("--agent_logs_dir", default="outputs/agent_logs/ablation")
     ap.add_argument("--backtest", action="store_true",
                     help="run 07_run_backtest after each variant")
     args = ap.parse_args()
@@ -87,8 +79,8 @@ def main() -> int:
         for h in horizons:
             for seed in seeds:
                 v_cfg = copy.deepcopy(agent_cfg)
-                v_cfg["paths"]["predictions"] = str(Path(args.predictions_dir) / name)
-                v_cfg["paths"]["agent_logs"]  = str(Path(args.agent_logs_dir) / name)
+                v_cfg["paths"]["predictions"] = f"outputs/predictions/ablation/{name}"
+                v_cfg["paths"]["agent_logs"]  = f"outputs/agent_logs/ablation/{name}"
                 try:
                     log.info("variant=%s h=%d seed=%d", name, h, seed)
                     _ma._run_for_horizon(h, v_cfg, data_cfg, seed=seed)

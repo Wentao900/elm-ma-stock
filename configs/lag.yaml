@@ -20,6 +20,6 @@ soft_label:
   temperature: 0.01
 
 paths:
-  memory_bank:  "data/processed/memory_bank_causal.parquet"
+  memory_bank:  "data/processed/memory_bank.parquet"
   model_out:    "outputs/models/lag_classifier.joblib"
   metrics_out:  "outputs/metrics/lag_classifier_train.json"

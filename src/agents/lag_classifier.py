@@ -72,30 +72,6 @@ def derive_lag_label_from_realised(realised: Dict[str, float],
     return _horizon_to_label(h)
 
 
-def derive_lag_label_from_effect_curve(effects: Dict[str, float],
-                                       confidences: Optional[Dict[str, float]] = None,
-                                       noise_floor: float = 0.005,
-                                       dominance_margin: float = 0.0,
-                                       ambiguous_policy: str = "unclear") -> str:
-    weighted = []
-    for h, effect in effects.items():
-        if pd.isna(effect) or not np.isfinite(float(effect)):
-            continue
-        weighted.append((h, abs(float(effect))))
-    if not weighted:
-        return "unclear"
-    by_abs = sorted(weighted, key=lambda kv: kv[1], reverse=True)
-    h, top_abs = by_abs[0]
-    if top_abs < noise_floor:
-        return "unclear"
-    if len(by_abs) > 1 and dominance_margin > 0:
-        second_abs = by_abs[1][1]
-        dominance = (top_abs - second_abs) / max(top_abs, 1e-12)
-        if dominance < dominance_margin:
-            return ambiguous_policy if ambiguous_policy in LAG_LABELS else "unclear"
-    return _horizon_to_label(h)
-
-
 def derive_lag_soft_label_from_realised(realised: Dict[str, float],
                                         noise_floor: float = 0.005,
                                         temperature: float = 0.01) -> Dict[str, float]:
@@ -138,39 +114,6 @@ def featurise(events_with_state: pd.DataFrame) -> pd.DataFrame:
     ]:
         feats[col] = df.get(col, pd.Series([default] * len(df))).astype(float).fillna(default).to_numpy()
     return pd.DataFrame(feats)
-
-
-def derive_lag_labels_from_memory_bank(memory_bank: pd.DataFrame, config: "LagClassifierConfig") -> List[str]:
-    causal_cols = {h: f"causal_effect_{h}d" for h in config.horizons if f"causal_effect_{h}d" in memory_bank.columns}
-    causal_conf_cols = {h: f"causal_confidence_{h}d" for h in config.horizons if f"causal_confidence_{h}d" in memory_bank.columns}
-    has_valid_estimator = "causal_effect_estimator" in memory_bank.columns and memory_bank["causal_effect_estimator"].astype(str).isin({"doubly_robust", "doubly_robust_multiclass_propensity", "stabilized_ipw_multiclass_propensity"}).any()
-    if causal_cols and has_valid_estimator:
-        labels: List[str] = []
-        for _, row in memory_bank.iterrows():
-            effects = {h: float(row.get(c, np.nan)) for h, c in causal_cols.items()}
-            confidences = {h: float(row.get(c, 1.0)) for h, c in causal_conf_cols.items()}
-            labels.append(derive_lag_label_from_effect_curve(
-                effects,
-                confidences=confidences,
-                noise_floor=config.noise_floor,
-                dominance_margin=config.dominance_margin,
-                ambiguous_policy=config.ambiguous_policy,
-            ))
-        return labels
-
-    realised_cols = {h: f"realised_ret_{h}d" for h in config.horizons if f"realised_ret_{h}d" in memory_bank.columns}
-    if not realised_cols:
-        raise ValueError("memory_bank lacks causal_effect_<h>d and realised_ret_<h>d columns")
-    labels = []
-    for _, row in memory_bank.iterrows():
-        realised = {h: float(row.get(c, np.nan)) for h, c in realised_cols.items()}
-        labels.append(derive_lag_label_from_realised(
-            realised,
-            noise_floor=config.noise_floor,
-            dominance_margin=config.dominance_margin,
-            ambiguous_policy=config.ambiguous_policy,
-        ))
-    return labels
 
 
 @dataclass
@@ -221,12 +164,24 @@ class LagClassifier:
         return idx
 
     def fit_from_memory_bank(self, memory_bank: pd.DataFrame) -> "LagClassifier":
+        """Train directly on `memory_bank`. Labels are derived from the
+        realised_ret_<h>d columns via `derive_lag_label_from_realised`."""
         if memory_bank.empty:
             raise ValueError("memory_bank is empty")
-        labels = derive_lag_labels_from_memory_bank(memory_bank, self.config)
+        realised_cols = {h: f"realised_ret_{h}d" for h in self.config.horizons
+                         if f"realised_ret_{h}d" in memory_bank.columns}
+        if not realised_cols:
+            raise ValueError("memory_bank lacks realised_ret_<h>d columns")
+        labels: List[str] = []
+        for _, row in memory_bank.iterrows():
+            realised = {h: float(row.get(c, np.nan)) for h, c in realised_cols.items()}
+            labels.append(derive_lag_label_from_realised(
+                realised,
+                noise_floor=self.config.noise_floor,
+                dominance_margin=self.config.dominance_margin,
+                ambiguous_policy=self.config.ambiguous_policy,
+            ))
 
-        observed_classes = [c for c in LAG_LABELS if c in set(labels)]
-        self._classes = observed_classes or ["unclear"]
         feats = featurise(memory_bank)
         self._feature_columns = list(feats.columns)
         y = self._label_index(labels)

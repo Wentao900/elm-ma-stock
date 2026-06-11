@@ -26,8 +26,8 @@ def realised_strategy_returns(
 ) -> pd.DataFrame:
     """Apply spec §9.3 shift-and-cost convention.
 
-    `shift_bars` is measured in each instrument's tradable bars/sessions. Returns
-    columns: position, future_return, gross, turnover, cost, net (= gross - cost).
+    Returns a frame with columns: position, future_return, gross, turnover, cost,
+    net (= gross - cost).
     """
     s = signal.copy()
     s = s.clip(-position_cap, position_cap)

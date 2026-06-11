@@ -15,7 +15,6 @@ import pandas as pd
 from src.data.build_price_features import build_price_features
 from src.data.build_targets import build_targets
 from src.data.csi300_universe import (
-    filter_active_membership,
     load_csi300_history,
     normalize_a_share_symbol,
     symbols_in_period,
@@ -89,7 +88,6 @@ def main() -> int:
         rsi_window=data_cfg["feature"]["rsi_window"],
     )
     feats = build_targets(feats, horizons=data_cfg["target_horizons"])
-    feats = filter_active_membership(feats, history)
     out = Path(cfg["paths"]["processed_csi300"])
     save_parquet(feats, out)
     log.info("wrote %s (%d rows × %d inst)", out, len(feats), feats["instrument"].nunique())

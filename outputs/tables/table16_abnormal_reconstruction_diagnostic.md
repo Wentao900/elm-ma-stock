@@ -1,8 +1,0 @@
-| run                                | model             |   seed | prediction_mode              |         ic |    rank_ic |   direction_acc |      mcc |   sharpe |   ls_alpha_sharpe |   decile_spread_mean |
-|:-----------------------------------|:------------------|-------:|:-----------------------------|-----------:|-----------:|----------------:|---------:|---------:|------------------:|---------------------:|
-| lightgbm_abnormal_reconstructed_s1 | lightgbm_abnormal |      1 | counterfactual_plus_abnormal | -0.0858494 | -0.0811419 |        0.650175 | 0.298406 |  3.18088 |          -5.95761 |           -0.0122423 |
-| lightgbm_abnormal_reconstructed_s2 | lightgbm_abnormal |      2 | counterfactual_plus_abnormal | -0.0870307 | -0.088681  |        0.657421 | 0.313425 |  3.17468 |          -6.49912 |           -0.0137363 |
-| lightgbm_abnormal_reconstructed_s3 | lightgbm_abnormal |      3 | counterfactual_plus_abnormal | -0.0804987 | -0.0782776 |        0.647176 | 0.292694 |  3.17529 |          -6.23288 |           -0.0128606 |
-| xgboost_abnormal_reconstructed_s1  | xgboost_abnormal  |      1 | counterfactual_plus_abnormal | -0.0878413 | -0.101345  |        0.662169 | 0.322418 |  3.18097 |          -6.33843 |           -0.0151649 |
-| xgboost_abnormal_reconstructed_s2  | xgboost_abnormal  |      2 | counterfactual_plus_abnormal | -0.0693011 | -0.0837739 |        0.66042  | 0.318916 |  3.18029 |          -5.78021 |           -0.0130967 |
-| xgboost_abnormal_reconstructed_s3  | xgboost_abnormal  |      3 | counterfactual_plus_abnormal | -0.0543148 | -0.0678577 |        0.663418 | 0.325157 |  3.23134 |          -4.7551  |           -0.0116087 |

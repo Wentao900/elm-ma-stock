@@ -1,121 +1,127 @@
-# Core ablation protocol for the narrowed event-lag memory study.
-# The main evidence chain is:
-#   direct event fusion is weak → event-lag memory is strong → coordination/risk are stabilizers.
-# The default reported elm_ma run may include the risk overlay; core_elm_ma is the risk-disabled core method.
+# Ablation variants required by spec §8.1.
+# Each entry toggles components on/off; the runner reads this list.
 
 variants:
   - name: "numeric_only"
-    description: "Price/technical evidence only; baseline market signal."
-    use_numerical: true
+    description: "Only price/technical features; no event, no memory, no risk."
     use_event: false
     use_memory: false
     use_risk: false
     use_conflict_penalty: false
+  - name: "raw_news_fusion"
+    description: "Concatenate raw news count/sentiment without LLM structuring."
+    use_event: false
+    use_memory: false
+    use_risk: false
+    use_conflict_penalty: false
+    use_raw_news: true
+  - name: "rule_event"
+    description: "Rule-based structured events only."
+    use_event: true
+    use_memory: false
+    use_risk: false
+    use_conflict_penalty: false
+    event_source: "rule"
+  - name: "llm_event"
+    description: "LLM-structured events only."
+    use_event: true
+    use_memory: false
+    use_risk: false
+    use_conflict_penalty: false
+    event_source: "llm"
+  - name: "single_agent"
+    description: "Single ELM agent (concatenated evidence, no coordinator)."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: false
     coordinator: "single"
-
-  - name: "numeric_event"
-    description: "Direct structured-event fusion without historical lag memory."
-    use_numerical: true
-    use_event: true
-    use_memory: false
-    use_risk: false
-    use_conflict_penalty: true
-    coordinator: "conflict_aware"
-
-  - name: "numeric_memory"
-    description: "Price/technical evidence plus causality-aware event-lag memory; isolates the memory contribution."
-    use_numerical: true
-    use_event: false
-    use_memory: true
-    use_risk: false
-    use_conflict_penalty: true
-    causal_memory: true
-    coordinator: "conflict_aware"
-
-  - name: "correlational_memory"
-    description: "Price/technical evidence plus original weighted historical event-memory aggregation."
-    use_numerical: true
-    use_event: false
-    use_memory: true
-    use_risk: false
-    use_conflict_penalty: true
-    causal_memory: false
-    coordinator: "conflict_aware"
-
-  - name: "causal_memory"
-    description: "Price/technical evidence plus matched treated/control event-effect memory."
-    use_numerical: true
-    use_event: false
-    use_memory: true
-    use_risk: false
-    use_conflict_penalty: true
-    causal_memory: true
-    coordinator: "conflict_aware"
-
-  - name: "no_memory"
-    description: "Core model without the memory-lag agent; tests whether direct event fusion is sufficient."
-    use_numerical: true
-    use_event: true
-    use_memory: false
-    use_risk: false
-    use_conflict_penalty: true
-    coordinator: "conflict_aware"
-
-  - name: "core_elm_ma"
-    description: "Risk-disabled core ELM-MA with causality-aware event-lag memory."
-    use_numerical: true
+  - name: "multi_agent_vote"
+    description: "Multi-agent simple majority vote."
     use_event: true
     use_memory: true
-    use_risk: false
-    use_conflict_penalty: true
-    causal_memory: true
-    coordinator: "conflict_aware"
-
-  - name: "risk_overlay"
-    description: "Tradable ELM-MA: causal core model plus the risk agent as a trading overlay."
-    use_numerical: true
+    use_risk: true
+    use_conflict_penalty: false
+    coordinator: "vote"
+  - name: "full_elm_ma"
+    description: "Full ELM-MA: conflict-aware + risk-constrained."
     use_event: true
     use_memory: true
     use_risk: true
     use_conflict_penalty: true
-    causal_memory: true
     coordinator: "conflict_aware"
-
-  - name: "no_conflict"
-    description: "Core evidence set with conflict penalty disabled."
-    use_numerical: true
+  - name: "no_numerical"
+    description: "Remove numerical agent."
     use_event: true
     use_memory: true
-    use_risk: false
-    use_conflict_penalty: false
-    coordinator: "conflict_aware"
-
-  - name: "simple_vote"
-    description: "Core evidence set aggregated by simple vote coordinator."
-    use_numerical: true
-    use_event: true
-    use_memory: true
-    use_risk: false
-    use_conflict_penalty: false
-    coordinator: "vote"
-
+    use_risk: true
+    use_conflict_penalty: true
+    drop_agent: "numerical"
   - name: "no_event"
-    description: "Memory-based model without the current-event agent; diagnostic for event-agent contribution."
-    use_numerical: true
+    description: "Remove event agent."
     use_event: false
     use_memory: true
-    use_risk: false
+    use_risk: true
     use_conflict_penalty: true
-    coordinator: "conflict_aware"
-
-  - name: "event_memory"
-    description: "Event and memory-lag evidence only; diagnostic without numerical market backbone."
-    use_numerical: false
+  - name: "no_memory"
+    description: "Remove memory-lag agent."
+    use_event: true
+    use_memory: false
+    use_risk: true
+    use_conflict_penalty: true
+  - name: "no_risk"
+    description: "Remove risk agent."
     use_event: true
     use_memory: true
     use_risk: false
     use_conflict_penalty: true
-    coordinator: "conflict_aware"
+  - name: "no_conflict_penalty"
+    description: "Coordinator without conflict penalty."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: false
+  - name: "no_llm_confidence"
+    description: "Ignore LLM confidence (set to 1)."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: true
+    ignore_llm_confidence: true
+  - name: "no_horizon_prior"
+    description: "Ignore LLM impact_horizon."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: true
+    ignore_impact_horizon: true
 
-horizons: [5]
-seeds: [1]
+  # ---- V3 additions (spec §16.3) -----------------------------------------------
+  - name: "multi_horizon_joint"
+    description: "Full ELM-MA with multi-horizon blended numerical input."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: true
+    numerical_backbone: "multi_horizon"
+    blend_horizons: [1, 3, 5, 10]
+
+  - name: "long_only_portfolio"
+    description: "Full ELM-MA, evaluated long-only at portfolio level."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: true
+    portfolio_mode: "long_only"
+
+  - name: "sector_neutral_portfolio"
+    description: "Full ELM-MA, portfolio with sector caps (sector-neutral-ish)."
+    use_event: true
+    use_memory: true
+    use_risk: true
+    use_conflict_penalty: true
+    portfolio_mode: "long_short"
+    enforce_sector_caps: true
+
+horizons: [1, 3, 5, 10]
+seeds: [1, 2, 3]

@@ -81,33 +81,6 @@ def members_on(history: pd.DataFrame, date: str) -> List[str]:
     return sorted(history.loc[mask, "symbol"].unique().tolist())
 
 
-def filter_active_membership(
-    frame: pd.DataFrame,
-    history: pd.DataFrame,
-    date_col: str = "datetime",
-    symbol_col: str = "instrument",
-) -> pd.DataFrame:
-    if frame.empty:
-        return frame.copy()
-    work = frame.copy()
-    work[date_col] = pd.to_datetime(work[date_col]).dt.normalize()
-    work[symbol_col] = work[symbol_col].map(normalize_a_share_symbol)
-    hist = history[["symbol", "opt_in", "opt_out"]].copy()
-    hist["symbol"] = hist["symbol"].map(normalize_a_share_symbol)
-    hist["opt_in"] = pd.to_datetime(hist["opt_in"]).dt.normalize()
-    hist["opt_out"] = pd.to_datetime(hist["opt_out"], errors="coerce").dt.normalize()
-    merged = work.merge(hist, left_on=symbol_col, right_on="symbol", how="left")
-    active = (merged["opt_in"] <= merged[date_col]) & (
-        merged["opt_out"].isna() | (merged["opt_out"] >= merged[date_col])
-    )
-    out = merged.loc[active, work.columns].copy()
-    logger.info(
-        "active CSI300 membership filter: rows %d → %d, instruments %d → %d",
-        len(work), len(out), work[symbol_col].nunique(), out[symbol_col].nunique(),
-    )
-    return out.reset_index(drop=True)
-
-
 def delisted_symbols(history: pd.DataFrame, as_of: str) -> List[str]:
     """Symbols with opt-out before as_of (removed from index or stopped trading)."""
     dt = pd.Timestamp(as_of)

@@ -30,8 +30,6 @@ from src.agents import (
 from src.agents.coordinator_calibrator import CoordinatorCalibrator
 from src.agents.numerical_agent import select_numerical_features
 from src.communication.message_schema import AgentMessage
-from src.data.align_events_to_prices import add_event_available_date
-from src.data.trading_calendar import InstrumentCalendarIndex, TradingCalendar, build_calendar_from_frames
 from src.llm.event_embedder import EventEmbedder
 from src.memory.embedding_index import EmbeddingIndex
 from src.memory.retrieve_cases import MemoryScoringConfig
@@ -143,14 +141,6 @@ def _memory_scoring_config(ml: dict) -> MemoryScoringConfig:
         outcome_weight_power=out.get("outcome_weight_power", 1.0),
         min_effect_abs_return=out.get("min_effect_abs_return", 0.001),
         dispersion_penalty=out.get("dispersion_penalty", 0.25),
-        causal_enable=out.get("causal_enable", False),
-        causal_use_effect_column=out.get("causal_use_effect_column", True),
-        causal_control_top_k=out.get("causal_control_top_k", 50),
-        causal_treatment_event_sim_min=out.get("causal_treatment_event_sim_min", 0.5),
-        causal_control_event_sim_max=out.get("causal_control_event_sim_max", 0.35),
-        causal_min_controls=out.get("causal_min_controls", 5),
-        causal_shrinkage=out.get("causal_shrinkage", 0.35),
-        causal_balance_penalty=out.get("causal_balance_penalty", 0.50),
     )
 
 
@@ -230,33 +220,24 @@ def _build_event_window_index(events: pd.DataFrame) -> dict[str, tuple[pd.DataFr
     ev["publish_time"] = pd.to_datetime(ev["publish_time"], errors="coerce")
     ev = ev.dropna(subset=["publish_time"])
     ev["publish_date"] = ev["publish_time"].dt.normalize()
-    if "event_available_date" not in ev.columns:
-        ev["event_available_date"] = ev["publish_date"]
-    ev["event_available_date"] = pd.to_datetime(ev["event_available_date"], errors="coerce").dt.normalize()
-    ev = ev.dropna(subset=["event_available_date"])
     ev["instrument"] = ev.get("stock_id", "").astype(str)
     idx: dict[str, tuple[pd.DataFrame, np.ndarray]] = {}
     for inst, g in ev.groupby("instrument", sort=False):
-        sg = g.sort_values("event_available_date").reset_index(drop=True)
-        dates = sg["event_available_date"].to_numpy(dtype="datetime64[ns]")
+        sg = g.sort_values("publish_date").reset_index(drop=True)
+        dates = sg["publish_date"].to_numpy(dtype="datetime64[ns]")
         idx[str(inst)] = (sg, dates)
     return idx
 
 
 def _events_in_window(event_idx: dict[str, tuple[pd.DataFrame, np.ndarray]], instrument: str,
-                      sample_date: pd.Timestamp, window_days: int,
-                      calendar: TradingCalendar,
-                      instrument_calendar: InstrumentCalendarIndex) -> pd.DataFrame:
+                      sample_date: pd.Timestamp, window_days: int) -> pd.DataFrame:
     entry = event_idx.get(str(instrument))
     if entry is None:
         return pd.DataFrame()
     g, dates = entry
     if g.empty:
         return pd.DataFrame()
-    window_start = calendar.window_start(sample_date, window_days)
-    if pd.isna(window_start):
-        return pd.DataFrame()
-    lo = np.datetime64(window_start, "ns")
+    lo = np.datetime64(sample_date - pd.Timedelta(days=window_days), "ns")
     hi = np.datetime64(sample_date, "ns")
     left = int(np.searchsorted(dates, lo, side="left"))
     right = int(np.searchsorted(dates, hi, side="right"))
@@ -264,12 +245,7 @@ def _events_in_window(event_idx: dict[str, tuple[pd.DataFrame, np.ndarray]], ins
         return pd.DataFrame()
     out = g.iloc[left:right].copy()
     out["sample_date"] = sample_date
-    out["event_age_days"] = (sample_date - out["event_available_date"]).dt.days.astype("Int32")
-    out["event_age_sessions"] = [
-        instrument_calendar.session_distance(str(instrument), d, sample_date)
-        for d in out["event_available_date"]
-    ]
-    out["event_age_sessions"] = pd.Series(out["event_age_sessions"], index=out.index, dtype="Int32")
+    out["event_age_days"] = (sample_date - out["publish_date"]).dt.days.astype("Int32")
     return out
 
 
@@ -282,16 +258,13 @@ def _build_history_index(feats: pd.DataFrame) -> dict[str, tuple[pd.DataFrame, n
 
 
 def _history_before(history_idx: dict[str, tuple[pd.DataFrame, np.ndarray]], instrument: str,
-                    sample_date: pd.Timestamp, instrument_calendar: InstrumentCalendarIndex,
-                    rows: int = 60) -> pd.DataFrame:
+                    sample_date: pd.Timestamp, rows: int = 60) -> pd.DataFrame:
     entry = history_idx.get(str(instrument))
     if entry is None:
         return pd.DataFrame()
-    g, _dates = entry
-    window = instrument_calendar.window_slice(str(instrument), sample_date, rows)
-    if window is None:
-        return pd.DataFrame()
-    return g.iloc[window]
+    g, dates = entry
+    pos = int(np.searchsorted(dates, np.datetime64(sample_date, "ns"), side="left"))
+    return g.iloc[max(0, pos - rows):pos]
 
 
 def _parse_int_list(value: str | None) -> list[int]:
@@ -386,18 +359,7 @@ def _run_for_horizon(horizon: int, agent_cfg: dict, data_cfg: dict, seed: int = 
     if events is None:
         events_path = Path(agent_cfg["paths"]["event_table"])
         events = pd.read_parquet(events_path) if events_path.exists() else pd.DataFrame()
-    event_window_days = int(data_cfg.get("event_window_sessions", data_cfg.get("event_window_days", 7)))
-    calendar, instrument_calendar = build_calendar_from_frames(feats)
-    cal_cfg = data_cfg.get("calendar", {}) or {}
-    max_event_lag_sessions = cal_cfg.get("max_event_lag_sessions", 10)
-    if events is not None and not events.empty:
-        events = add_event_available_date(
-            events,
-            feats,
-            max_lag_sessions=max_event_lag_sessions,
-            calendar=calendar,
-            instrument_calendar=instrument_calendar,
-        )
+    event_window_days = int(data_cfg.get("event_window_days", 7))
     event_idx = _build_event_window_index(events)
     history_idx = _build_history_index(feats)
     regime_lookup = _build_regime_lookup(feats)
@@ -406,10 +368,8 @@ def _run_for_horizon(horizon: int, agent_cfg: dict, data_cfg: dict, seed: int = 
         bank_path = Path(agent_cfg["paths"]["memory_bank"])
         memory_bank = pd.read_parquet(bank_path) if bank_path.exists() else pd.DataFrame()
     memory_publish_ns = None
-    if memory_bank is not None and not memory_bank.empty:
-        memory_date_col = "event_available_date" if "event_available_date" in memory_bank.columns else "publish_date"
-        if memory_date_col in memory_bank.columns:
-            memory_publish_ns = pd.to_datetime(memory_bank[memory_date_col]).to_numpy(dtype="datetime64[ns]")
+    if memory_bank is not None and not memory_bank.empty and "publish_date" in memory_bank.columns:
+        memory_publish_ns = pd.to_datetime(memory_bank["publish_date"]).to_numpy(dtype="datetime64[ns]")
     sector_lookup = _build_sector_lookup(memory_bank)
 
     v2_paths = agent_cfg.get("paths", {})
@@ -492,8 +452,8 @@ def _run_for_horizon(horizon: int, agent_cfg: dict, data_cfg: dict, seed: int = 
         row_dict = dict(zip(sample_columns, values))
         dt = row_dict["datetime"]
         inst = row_dict["instrument"]
-        events_today = _events_in_window(event_idx, inst, dt, event_window_days, calendar, instrument_calendar)
-        instrument_history = _history_before(history_idx, inst, dt, instrument_calendar)
+        events_today = _events_in_window(event_idx, inst, dt, event_window_days)
+        instrument_history = _history_before(history_idx, inst, dt)
         context = {
             "sample_date":         dt,
             "feature_frame":       pd.DataFrame([{c: row_dict.get(c) for c in feat_cols}]),
@@ -528,7 +488,7 @@ def _run_for_horizon(horizon: int, agent_cfg: dict, data_cfg: dict, seed: int = 
                 )
             messages.append(msg)
             if not no_agent_logs:
-                row_log = {
+                log_rows.append({
                     "datetime": dt, "instrument": inst,
                     "agent": msg.agent_name,
                     "evidence_type": msg.evidence_type,
@@ -540,11 +500,7 @@ def _run_for_horizon(horizon: int, agent_cfg: dict, data_cfg: dict, seed: int = 
                     "veto": msg.veto,
                     "explanation": msg.explanation,
                     "n_evidence": len(msg.evidence_ids),
-                }
-                for mk, mv in (msg.metadata or {}).items():
-                    if isinstance(mv, (str, int, float, bool)) or mv is None:
-                        row_log[mk] = mv
-                log_rows.append(row_log)
+                })
 
         with timed("coordinator_aggregate"):
             decision = coord.aggregate(messages, weights=weights)

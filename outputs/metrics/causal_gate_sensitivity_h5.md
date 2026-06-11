@@ -1,5 +1,0 @@
-|   threshold_quantile |   threshold |   gate_coverage |        ic |   rank_ic |   direction_acc |       mcc |   sharpe |   ls_alpha_sharpe | output_prediction                                         |
-|---------------------:|------------:|----------------:|----------:|----------:|----------------:|----------:|---------:|------------------:|:----------------------------------------------------------|
-|                 0.5  |  0.0042799  |        0.336312 | 0.0488059 | 0.0505342 |        0.535232 | 0.0632015 |  4.12424 |           1.16549 | outputs/predictions/elm_ma_h5__causal_gated_q0p5.parquet  |
-|                 0.75 |  0.00798178 |        0.147431 | 0.0503216 | 0.0534402 |        0.534983 | 0.062942  |  3.93238 |           1.34876 | outputs/predictions/elm_ma_h5__causal_gated_q0p75.parquet |
-|                 0.9  |  0.00798178 |        0.147431 | 0.0503216 | 0.0534402 |        0.534983 | 0.062942  |  3.93238 |           1.34876 | outputs/predictions/elm_ma_h5__causal_gated_q0p9.parquet  |

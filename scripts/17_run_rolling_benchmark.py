@@ -20,7 +20,6 @@ import numpy as np
 import pandas as pd
 
 from src.agents.numerical_agent import select_numerical_features
-from src.data.trading_calendar import TradingCalendar, rolling_session_windows
 from src.eval.decile_metrics import decile_alpha_metrics, long_short_decile_returns
 from src.eval.prediction_metrics import act_style_metrics
 from src.eval.trading_metrics import (
@@ -38,8 +37,17 @@ log = get_logger("scripts.17_run_rolling_benchmark")
 
 def _walk_forward_windows(dates: pd.Series, train_months: int, test_months: int,
                           step_months: int):
-    calendar = TradingCalendar(dates)
-    return rolling_session_windows(dates, train_months, test_months, step_months, calendar)
+    dmin, dmax = dates.min(), dates.max()
+    windows = []
+    cursor = dmin + pd.DateOffset(months=train_months)
+    while cursor + pd.DateOffset(months=test_months) <= dmax:
+        train_start = cursor - pd.DateOffset(months=train_months)
+        train_end = cursor - pd.Timedelta(days=1)
+        test_start = cursor
+        test_end = cursor + pd.DateOffset(months=test_months) - pd.Timedelta(days=1)
+        windows.append((train_start, train_end, test_start, test_end))
+        cursor = cursor + pd.DateOffset(months=step_months)
+    return windows
 
 
 def _clean_returns(s: pd.Series) -> pd.Series:

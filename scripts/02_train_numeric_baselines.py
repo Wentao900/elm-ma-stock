@@ -63,8 +63,6 @@ def main() -> int:
     ap.add_argument("--horizons", default=None, help="comma-separated horizons")
     ap.add_argument("--seeds", default=None, help="comma-separated seeds")
     ap.add_argument("--skip-existing", action="store_true")
-    ap.add_argument("--target-mode", choices=["raw", "abnormal"], default="raw")
-    ap.add_argument("--output-suffix", default=None)
     args = ap.parse_args()
 
     cfg = load_yaml(args.config)
@@ -88,17 +86,15 @@ def main() -> int:
     selected_models = set(_parse_csv_arg(args.models))
     horizons = _parse_csv_arg(args.horizons, int) or list(data_cfg["target_horizons"])
     seeds = _parse_csv_arg(args.seeds, int) or list(cfg.get("seeds", [42]))
-    suffix = args.output_suffix if args.output_suffix is not None else ("_abnormal" if args.target_mode == "abnormal" else "")
     results = []
     for mdef in cfg["numerical_models"]:
         if selected_models and mdef["name"] not in selected_models:
             continue
         for h in horizons:
-            raw_target_col = f"target_ret_{h}d"
-            target_col = f"target_abnormal_ret_{h}d" if args.target_mode == "abnormal" else raw_target_col
+            target_col = f"target_ret_{h}d"
             for seed in seeds:
-                model_path = model_dir / f"{mdef['name']}_h{h}_s{seed}{suffix}.joblib"
-                pred_path = pred_dir / f"{mdef['name']}_h{h}_s{seed}{suffix}.parquet"
+                model_path = model_dir / f"{mdef['name']}_h{h}_s{seed}.joblib"
+                pred_path = pred_dir / f"{mdef['name']}_h{h}_s{seed}.parquet"
                 if args.skip_existing and model_path.exists() and pred_path.exists():
                     log.info("skip existing %s h=%d seed=%d", mdef["name"], h, seed)
                     continue
@@ -127,20 +123,13 @@ def main() -> int:
                     log.error("skip %s h=%d seed=%d (no finite predictions)", mdef["name"], h, seed)
                     continue
                 metrics = prediction_metrics(y_true, y_pred, groups=groups)
-                metrics.update({"model": mdef["name"], "horizon": h, "seed": seed, "target_mode": args.target_mode})
+                metrics.update({"model": mdef["name"], "horizon": h, "seed": seed})
                 results.append(metrics)
                 ensure_dir(model_path)
                 model.save(str(model_path))
-                pred_cols = ["datetime", "instrument", target_col]
-                if raw_target_col in test.columns and raw_target_col not in pred_cols:
-                    pred_cols.append(raw_target_col)
-                pred_df = test[pred_cols].copy()
-                pred_df = pred_df.rename(columns={target_col: "target"})
-                if raw_target_col in pred_df.columns:
-                    pred_df = pred_df.rename(columns={raw_target_col: f"raw_target_ret_{h}d"})
-                pred_df["target_mode"] = args.target_mode
+                pred_df = test[["datetime", "instrument", target_col]].copy()
                 pred_df["y_pred"] = yhat
-                finite_mask = np.isfinite(pred_df["target"].to_numpy(dtype=float)) & np.isfinite(pred_df["y_pred"].to_numpy(dtype=float))
+                finite_mask = np.isfinite(pred_df[target_col].to_numpy(dtype=float)) & np.isfinite(pred_df["y_pred"].to_numpy(dtype=float))
                 pred_df = pred_df.loc[finite_mask].reset_index(drop=True)
                 save_parquet(pred_df, pred_path)
                 log.info("%s h=%d seed=%d  MAE=%.4f IC=%.3f",
@@ -153,7 +142,7 @@ def main() -> int:
         if out.exists():
             old_df = pd.read_csv(out)
             new_df = pd.concat([old_df, new_df], ignore_index=True)
-            new_df = new_df.drop_duplicates(subset=["model", "horizon", "seed", "target_mode"], keep="last")
+            new_df = new_df.drop_duplicates(subset=["model", "horizon", "seed"], keep="last")
         new_df.to_csv(out, index=False)
         log.info("metrics written to %s", out)
     return 0

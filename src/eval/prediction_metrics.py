@@ -18,46 +18,22 @@ import pandas as pd
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 
 
-def _is_constant(values: np.ndarray) -> bool:
-    v = np.asarray(values, dtype=float)
-    v = v[np.isfinite(v)]
-    return len(v) < 2 or float(np.nanstd(v)) < 1e-12
-
-
-def _safe_corr(y_true: np.ndarray, y_pred: np.ndarray, method: str = "pearson") -> float:
-    yt = np.asarray(y_true, dtype=float)
-    yp = np.asarray(y_pred, dtype=float)
-    mask = np.isfinite(yt) & np.isfinite(yp)
-    yt, yp = yt[mask], yp[mask]
-    if len(yt) < 2 or _is_constant(yt) or _is_constant(yp):
-        return float("nan")
-    if method == "spearman":
-        yt = pd.Series(yt).rank(method="average").to_numpy(dtype=float)
-        yp = pd.Series(yp).rank(method="average").to_numpy(dtype=float)
-        if _is_constant(yt) or _is_constant(yp):
-            return float("nan")
-    return float(np.corrcoef(yt, yp)[0, 1])
-
-
 def ic_score(y_true: np.ndarray, y_pred: np.ndarray) -> float:
-    return _safe_corr(y_true, y_pred, method="pearson")
-
-
-def _groupwise_corr_stats(df: pd.DataFrame, method: str) -> tuple[np.ndarray, int]:
-    vals = []
-    skipped = 0
-    for _, g in df.groupby("g"):
-        c = _safe_corr(g["y"].to_numpy(), g["p"].to_numpy(), method=method)
-        if pd.notna(c):
-            vals.append(float(c))
-        else:
-            skipped += 1
-    return np.asarray(vals, dtype=float), skipped
+    if len(y_true) < 2:
+        return float("nan")
+    s = pd.Series(y_true).corr(pd.Series(y_pred), method="pearson")
+    return float(s) if s is not None else float("nan")
 
 
 def _groupwise_corr(df: pd.DataFrame, method: str) -> np.ndarray:
-    vals, _ = _groupwise_corr_stats(df, method)
-    return vals
+    vals = []
+    for _, g in df.groupby("g"):
+        if len(g) < 2:
+            continue
+        c = g["y"].corr(g["p"], method=method)
+        if pd.notna(c):
+            vals.append(float(c))
+    return np.asarray(vals, dtype=float)
 
 
 def cross_sectional_ic_series(y_true: np.ndarray, y_pred: np.ndarray,
@@ -89,7 +65,8 @@ def rank_ic_score(y_true: np.ndarray, y_pred: np.ndarray,
     If `groups` (e.g. date) is provided, compute the RankIC per group and average.
     """
     if groups is None:
-        return _safe_corr(y_true, y_pred, method="spearman")
+        s = pd.Series(y_true).corr(pd.Series(y_pred), method="spearman")
+        return float(s) if s is not None else float("nan")
     vals = cross_sectional_rank_ic_series(y_true, y_pred, groups)
     return float(np.mean(vals)) if len(vals) else float("nan")
 
@@ -104,21 +81,15 @@ def cross_sectional_ic_score(y_true: np.ndarray, y_pred: np.ndarray,
 def act_style_metrics(y_true: np.ndarray, y_pred: np.ndarray,
                       groups: np.ndarray) -> Dict[str, float]:
     """ACT-aligned signal quality: IC, ICIR, RankIC, RankICIR on test split."""
-    df = pd.DataFrame({"y": y_true, "p": y_pred, "g": groups})
-    ic_s, skipped_ic = _groupwise_corr_stats(df, method="pearson")
-    rank_s, skipped_rank = _groupwise_corr_stats(df, method="spearman")
-    total_days = int(df["g"].nunique())
+    ic_s = cross_sectional_ic_series(y_true, y_pred, groups)
+    rank_s = cross_sectional_rank_ic_series(y_true, y_pred, groups)
     return {
-        "ic_cs":              float(np.mean(ic_s)) if len(ic_s) else float("nan"),
-        "icir":               icir_from_series(ic_s),
-        "rank_ic":            float(np.mean(rank_s)) if len(rank_s) else float("nan"),
-        "rank_icir":          icir_from_series(rank_s),
-        "ic_pooled":          ic_score(y_true, y_pred),
-        "n_ic_days":          int(len(ic_s)),
-        "n_rank_ic_days":     int(len(rank_s)),
-        "n_skipped_ic_days":  int(skipped_ic),
-        "n_skipped_rank_ic_days": int(skipped_rank),
-        "n_total_ic_days":    total_days,
+        "ic_cs":      float(np.mean(ic_s)) if len(ic_s) else float("nan"),
+        "icir":       icir_from_series(ic_s),
+        "rank_ic":    float(np.mean(rank_s)) if len(rank_s) else float("nan"),
+        "rank_icir":  icir_from_series(rank_s),
+        "ic_pooled":  ic_score(y_true, y_pred),
+        "n_ic_days":  int(len(ic_s)),
     }
 
 

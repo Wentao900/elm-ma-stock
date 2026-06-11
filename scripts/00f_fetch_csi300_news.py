@@ -15,35 +15,15 @@ import _bootstrap  # noqa: F401
 import argparse
 from pathlib import Path
 
-from src.data.csi300_universe import load_csi300_history, normalize_a_share_symbol, symbols_in_period
+from src.data.csi300_universe import load_csi300_history, symbols_in_period
 from src.data.fetch_news import fetch_announcements_cninfo_resumable
 from src.utils import ensure_dir, get_logger, load_yaml
 
 log = get_logger("scripts.00f_fetch_csi300_news")
 
 
-def _load_symbol_file(path: Path) -> list[str]:
-    symbols: list[str] = []
-    with open(path, "r", encoding="utf-8") as f:
-        for raw in f:
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
-            token = line.split(",", 1)[0].strip()
-            symbols.append(normalize_a_share_symbol(token))
-    return sorted(set(symbols))
-
-
 def _resolve_symbols(cfg: dict) -> list[str]:
     uni = cfg.get("universe", {})
-    if uni.get("symbols"):
-        symbols = [normalize_a_share_symbol(s) for s in uni["symbols"]]
-        log.info("explicit CSI300 symbol list: %d symbols", len(symbols))
-        return sorted(set(symbols))
-    if uni.get("symbols_file"):
-        symbols = _load_symbol_file(Path(uni["symbols_file"]))
-        log.info("explicit CSI300 symbols from %s: %d symbols", uni["symbols_file"], len(symbols))
-        return symbols
     if uni.get("mode") != "csi300":
         raise ValueError("news_csi300.yaml expects universe.mode=csi300")
     history = load_csi300_history(
@@ -65,15 +45,11 @@ def main() -> int:
     ap.add_argument("--dry_run", action="store_true")
     ap.add_argument("--max_symbols", type=int, default=None,
                     help="limit symbols (pilot / debug)")
-    ap.add_argument("--symbols-file", default=None,
-                    help="explicit symbol list file for subset experiments")
     ap.add_argument("--force", action="store_true",
                     help="re-fetch even if checkpoint marks symbol done")
     args = ap.parse_args()
 
     cfg = load_yaml(args.config)
-    if args.symbols_file:
-        cfg.setdefault("universe", {})["symbols_file"] = args.symbols_file
     symbols = _resolve_symbols(cfg)
     if args.max_symbols:
         symbols = symbols[: args.max_symbols]
