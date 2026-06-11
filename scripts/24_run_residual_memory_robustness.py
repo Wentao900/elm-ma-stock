@@ -234,6 +234,7 @@ def main() -> int:
     ap.add_argument("--residual-prediction", default="outputs/predictions/csi300/residual_memory_significant_h5.parquet")
     ap.add_argument("--qlib-prediction-template", default="outputs/predictions/csi300/baselines/qlib_alpha158_h{h}_s1.parquet")
     ap.add_argument("--residual-prediction-template", default="outputs/predictions/csi300/residual_memory_significant_h{h}.parquet")
+    ap.add_argument("--output-tag", default="")
     args = ap.parse_args()
     args.horizons = [int(v.strip()) for v in str(args.horizons).split(",") if v.strip()]
 
@@ -251,9 +252,10 @@ def main() -> int:
     horizon = build_horizon_table(events, backtest_cfg, args)
     paired = build_paired_significance_table(qlib, residual, events, backtest_cfg, args, args.horizon)
 
-    _write_csv(yearly, out_dir / f"yearly_residual_memory_robustness_h{args.horizon}.csv")
-    _write_csv(horizon, out_dir / "horizon_residual_memory_robustness.csv")
-    _write_csv(paired, out_dir / f"paired_alpha_significance_h{args.horizon}.csv")
+    tag = f"_{args.output_tag}" if args.output_tag else ""
+    _write_csv(yearly, out_dir / f"yearly_residual_memory_robustness_h{args.horizon}{tag}.csv")
+    _write_csv(horizon, out_dir / f"horizon_residual_memory_robustness{tag}.csv")
+    _write_csv(paired, out_dir / f"paired_alpha_significance_h{args.horizon}{tag}.csv")
     return 0
 
 
