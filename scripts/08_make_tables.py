@@ -387,6 +387,78 @@ def _table_activation_error_by_horizon(metrics_dir: Path) -> Optional[pd.DataFra
     ])
 
 
+def _table_method_boundary_summary(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "method_boundary_summary.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "experiment", "backbone", "horizon", "overlay", "bucket", "n", "n_days",
+        "rank_ic_improvement", "rank_ic_nw_t", "rank_ic_p_value",
+        "ls_alpha_improvement", "ls_alpha_nw_t", "ls_alpha_p_value",
+        "evidence_status", "interpretation",
+    ])
+
+
+def _table_method_boundary_availability(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _table_csv(metrics_dir, "method_boundary_availability.csv")
+    if df is None:
+        return None
+    return _select(df, [
+        "backbone", "horizon", "prediction_available", "metric_available", "status", "note",
+    ])
+
+
+def _latest_reviewer_csv(metrics_dir: Path, prefix: str) -> Optional[pd.DataFrame]:
+    paths = sorted(metrics_dir.glob(f"{prefix}*.csv"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if not paths:
+        return None
+    return pd.read_csv(paths[0])
+
+
+def _table_reviewer_main(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _latest_reviewer_csv(metrics_dir, "residual_memory_statistics_h5")
+    if df is None:
+        return None
+    return _select(df[(df.get("bucket") == "all") & (df.get("metric") == "delta_rankic")], [
+        "experiment_id", "horizon", "bucket", "metric", "mean", "nw_t", "nw_p", "fdr_p",
+        "bootstrap_ci_low", "bootstrap_ci_high", "n_days", "num_samples",
+    ])
+
+
+def _table_reviewer_heldout(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _latest_reviewer_csv(metrics_dir, "residual_memory_2024_heldout_statistics_h5")
+    if df is None:
+        return None
+    return _select(df, [
+        "experiment_id", "horizon", "bucket", "metric", "mean", "nw_t", "nw_p", "fdr_p",
+        "bootstrap_ci_low", "bootstrap_ci_high", "n_days", "num_samples",
+    ])
+
+
+def _table_reviewer_cost(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _latest_reviewer_csv(metrics_dir, "residual_memory_cost_sweep_h5")
+    if df is None:
+        return None
+    return _select(df, [
+        "model", "portfolio", "cost_bps", "gross_return", "net_return", "annual_return",
+        "annual_vol", "sharpe", "max_drawdown", "turnover", "hit_rate", "num_days",
+    ])
+
+
+def _table_reviewer_leakage(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _latest_reviewer_csv(metrics_dir, "residual_memory_leakage_audit_h5")
+    if df is None:
+        return None
+    return _select(df, ["check_name", "status", "n_checked", "n_failed", "max_violation_days", "note"])
+
+
+def _table_reviewer_gate(metrics_dir: Path) -> Optional[pd.DataFrame]:
+    df = _latest_reviewer_csv(metrics_dir, "residual_memory_gate_consistency_h5")
+    if df is None:
+        return None
+    return _select(df, ["check_name", "status", "n_checked", "n_failed"])
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--metrics_dir", default="outputs/metrics")
@@ -442,6 +514,13 @@ def main() -> int:
     _write_table(_table_reliable_yearly_robustness(metrics_dir), out_dir, "table68_reliable_yearly_robustness", args.latex)
     _write_table(_table_reliable_paired_alpha(metrics_dir), out_dir, "table69_reliable_paired_alpha", args.latex)
     _write_table(_table_horizon_reliable_lightgbm(metrics_dir), out_dir, "table70_horizon_reliable_lightgbm", args.latex)
+    _write_table(_table_method_boundary_summary(metrics_dir), out_dir, "table71_method_boundary_summary", args.latex)
+    _write_table(_table_method_boundary_availability(metrics_dir), out_dir, "table72_method_boundary_availability", args.latex)
+    _write_table(_table_reviewer_main(metrics_dir), out_dir, "table73_reviewer_main_rankic", args.latex)
+    _write_table(_table_reviewer_heldout(metrics_dir), out_dir, "table74_reviewer_heldout_2024", args.latex)
+    _write_table(_table_reviewer_cost(metrics_dir), out_dir, "table75_reviewer_trading_cost", args.latex)
+    _write_table(_table_reviewer_leakage(metrics_dir), out_dir, "table76_reviewer_leakage_audit", args.latex)
+    _write_table(_table_reviewer_gate(metrics_dir), out_dir, "table77_reviewer_gate_consistency", args.latex)
     return 0
 
 

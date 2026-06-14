@@ -72,6 +72,7 @@ def _batched_residual_memory(
             "datetime", "instrument", "memory_residual", "memory_confidence", "mean_similarity",
             "n_matches", "residual_tstat", "residual_effective_n", "residual_significant",
             "event_type", "impact_direction", "impact_horizon",
+            "min_memory_outcome_available_date", "max_memory_outcome_available_date",
         ])
     available_dates = pd.to_datetime(memory_bank["outcome_available_date"]).to_numpy(dtype="datetime64[ns]")
     residuals = memory_bank["residual_ret"].to_numpy(dtype=np.float32)
@@ -97,7 +98,9 @@ def _batched_residual_memory(
                              "residual_significant": False,
                              "event_type": q_event_type[row_i],
                              "impact_direction": q_impact_direction[row_i],
-                             "impact_horizon": q_impact_horizon[row_i]})
+                             "impact_horizon": q_impact_horizon[row_i],
+                             "min_memory_outcome_available_date": pd.NaT,
+                             "max_memory_outcome_available_date": pd.NaT})
             continue
         mask = torch.as_tensor(allow, dtype=torch.bool, device=device)
         k = min(top_k, allow_count)
@@ -115,8 +118,13 @@ def _batched_residual_memory(
                 if len(idx_np) == 0:
                     pred = conf = mean_sim = tstat = effective_n = 0.0
                     significant = False
+                    min_outcome_date = pd.NaT
+                    max_outcome_date = pd.NaT
                 else:
                     rr = residuals[idx_np]
+                    selected_dates = pd.to_datetime(available_dates[idx_np])
+                    min_outcome_date = selected_dates.min()
+                    max_outcome_date = selected_dates.max()
                     weights = np.clip(vals_np, 0.0, None).astype(np.float32)
                     if float(weights.sum()) < 1e-12:
                         weights = np.ones_like(weights)
@@ -139,7 +147,9 @@ def _batched_residual_memory(
                              "residual_significant": significant,
                              "event_type": q_event_type[row_i],
                              "impact_direction": q_impact_direction[row_i],
-                             "impact_horizon": q_impact_horizon[row_i]})
+                             "impact_horizon": q_impact_horizon[row_i],
+                             "min_memory_outcome_available_date": min_outcome_date,
+                             "max_memory_outcome_available_date": max_outcome_date})
     return pd.DataFrame(rows)
 
 
@@ -158,10 +168,38 @@ def _daily_rank_score(s: pd.Series) -> pd.Series:
     return vals.rank(method="average", pct=True) * 2.0 - 1.0
 
 
+def reliable_activation_rule(df: pd.DataFrame) -> pd.Series:
+    allowed_event = ~df["event_type"].isin(["risk_event", "other", "unknown"])
+    allowed_horizon = df["impact_horizon"].isin(["mid_4_10d", "short_1_3d", "intraday"])
+    preferred_lag = df["impact_horizon"].eq("mid_4_10d") | df["event_type"].isin(["earnings", "litigation"])
+    strong_evidence = (pd.to_numeric(df["residual_tstat"], errors="coerce").abs() >= 2.5) | (pd.to_numeric(df["memory_confidence"], errors="coerce") >= 0.30)
+    return df["high_quality"].eq(True) & df["residual_significant"].eq(True) & allowed_event & allowed_horizon & preferred_lag & strong_evidence
+
+
+def semantic_activation_rule(df: pd.DataFrame) -> pd.Series:
+    allowed_event = ~df["event_type"].isin(["risk_event", "other", "unknown"])
+    allowed_horizon = df["impact_horizon"].isin(["mid_4_10d", "short_1_3d", "intraday"])
+    return df["high_quality"].eq(True) & allowed_event & allowed_horizon
+
+
+def _add_rank_overlay(base: pd.DataFrame, activated: pd.Series) -> pd.DataFrame:
+    out = base.copy()
+    out["activated"] = activated.eq(True)
+    out["qlib_rank_score"] = out.groupby("datetime")["y_pred"].transform(_daily_zscore)
+    out["memory_rank_score"] = out.groupby("datetime")["memory_residual"].transform(_daily_rank_score)
+    out["y_pred"] = out["qlib_rank_score"] + np.where(out["activated"], out["memory_rank_score"], 0.0)
+    out["qlib_pred"] = out["qlib_rank_score"]
+    return out
+
+
 def _make_predictions(qlib: pd.DataFrame, residual: pd.DataFrame, high_quality_keys: pd.DataFrame) -> dict[str, pd.DataFrame]:
     base = qlib.merge(residual, on=["datetime", "instrument"], how="left")
     numeric_cols = ["memory_residual", "memory_confidence", "mean_similarity", "n_matches", "residual_tstat", "residual_effective_n"]
     base[numeric_cols] = base[numeric_cols].fillna(0.0)
+    for col in ["min_memory_outcome_available_date", "max_memory_outcome_available_date"]:
+        if col not in base.columns:
+            base[col] = pd.NaT
+        base[col] = pd.to_datetime(base[col], errors="coerce")
     for col in ["event_type", "impact_direction", "impact_horizon"]:
         if col not in base.columns:
             base[col] = "unknown"
@@ -190,33 +228,18 @@ def _make_predictions(qlib: pd.DataFrame, residual: pd.DataFrame, high_quality_k
     )
     significant["qlib_pred"] = base["y_pred"]
 
-    rank_overlay = base.copy()
-    rank_overlay["activated"] = rank_overlay["high_quality"] & rank_overlay["residual_significant"]
-    rank_overlay["qlib_rank_score"] = rank_overlay.groupby("datetime")["y_pred"].transform(_daily_zscore)
-    rank_overlay["memory_rank_score"] = rank_overlay.groupby("datetime")["memory_residual"].transform(_daily_rank_score)
-    rank_overlay["y_pred"] = rank_overlay["qlib_rank_score"] + np.where(
-        rank_overlay["activated"],
-        rank_overlay["memory_rank_score"],
-        0.0,
-    )
-    rank_overlay["qlib_pred"] = rank_overlay["qlib_rank_score"]
-
-    reliable = base.copy()
-    allowed_event = ~reliable["event_type"].isin(["risk_event", "other", "unknown"])
-    allowed_horizon = reliable["impact_horizon"].isin(["mid_4_10d", "short_1_3d", "intraday"])
-    preferred_lag = reliable["impact_horizon"].eq("mid_4_10d") | reliable["event_type"].isin(["earnings", "litigation"])
-    strong_evidence = (reliable["residual_tstat"].abs() >= 2.5) | (reliable["memory_confidence"] >= 0.30)
-    reliable["activated"] = reliable["high_quality"] & reliable["residual_significant"] & allowed_event & allowed_horizon & preferred_lag & strong_evidence
-    reliable["qlib_rank_score"] = reliable.groupby("datetime")["y_pred"].transform(_daily_zscore)
-    reliable["memory_rank_score"] = reliable.groupby("datetime")["memory_residual"].transform(_daily_rank_score)
-    reliable["y_pred"] = reliable["qlib_rank_score"] + np.where(reliable["activated"], reliable["memory_rank_score"], 0.0)
-    reliable["qlib_pred"] = reliable["qlib_rank_score"]
+    rank_no_gate = _add_rank_overlay(base, base["n_matches"] > 0)
+    rank_stat = _add_rank_overlay(base, base["residual_significant"])
+    rank_semantic = _add_rank_overlay(base, semantic_activation_rule(base))
+    rank_overlay = _add_rank_overlay(base, base["high_quality"] & base["residual_significant"])
+    reliable = _add_rank_overlay(base, reliable_activation_rule(base))
 
     cols = [
         "datetime", "instrument", "target", "y_pred", "qlib_pred", "memory_residual",
         "memory_confidence", "mean_similarity", "n_matches", "high_quality",
         "residual_tstat", "residual_effective_n", "residual_significant", "activated",
         "event_type", "impact_direction", "impact_horizon",
+        "min_memory_outcome_available_date", "max_memory_outcome_available_date",
     ]
     base_cols = [c for c in cols if c != "activated"]
     return {
@@ -224,9 +247,57 @@ def _make_predictions(qlib: pd.DataFrame, residual: pd.DataFrame, high_quality_k
         "residual_memory_overlay": pred[base_cols],
         "residual_memory_gated": gated[base_cols],
         "residual_memory_significant": significant[cols],
+        "residual_memory_rank_no_gate": rank_no_gate[cols],
+        "residual_memory_rank_stat_gate_only": rank_stat[cols],
+        "residual_memory_rank_semantic_gate_only": rank_semantic[cols],
         "residual_memory_rank_overlay": rank_overlay[cols],
         "residual_memory_rank_reliable": reliable[cols],
     }
+
+
+def _event_type_mean_residual(query: pd.DataFrame, memory_bank: pd.DataFrame) -> pd.DataFrame:
+    if query.empty or memory_bank.empty:
+        return pd.DataFrame(columns=["datetime", "instrument", "memory_residual", "memory_confidence", "mean_similarity", "n_matches", "residual_tstat", "residual_effective_n", "residual_significant", "event_type", "impact_direction", "impact_horizon", "min_memory_outcome_available_date", "max_memory_outcome_available_date"])
+    mem = memory_bank.copy()
+    if "event_type" not in mem.columns:
+        mem["event_type"] = "unknown"
+    mem["event_type"] = mem["event_type"].fillna("unknown").astype(str)
+    mem_dates = pd.to_datetime(mem["outcome_available_date"])
+    rows = []
+    for row in query.itertuples(index=False):
+        dt = pd.Timestamp(row.datetime)
+        event_type = str(getattr(row, "event_type", "unknown") or "unknown")
+        eligible = mem[(mem_dates < dt) & (mem["event_type"] == event_type)]
+        if eligible.empty:
+            pred = tstat = effective_n = 0.0
+            significant = False
+            min_date = max_date = pd.NaT
+        else:
+            rr = pd.to_numeric(eligible["residual_ret"], errors="coerce").dropna()
+            pred = float(rr.mean()) if not rr.empty else 0.0
+            effective_n = float(len(rr))
+            se = float(rr.std(ddof=1) / np.sqrt(len(rr))) if len(rr) > 1 else 0.0
+            tstat = float(pred / se) if se > 1e-12 else 0.0
+            significant = bool(effective_n >= 5.0 and abs(tstat) >= 1.96)
+            min_date = pd.to_datetime(eligible["outcome_available_date"]).min()
+            max_date = pd.to_datetime(eligible["outcome_available_date"]).max()
+        rows.append({
+            "datetime": dt,
+            "instrument": str(getattr(row, "instrument")),
+            "memory_residual": pred,
+            "memory_confidence": min(1.0, effective_n / 20.0),
+            "mean_similarity": 1.0 if effective_n > 0 else 0.0,
+            "n_matches": int(effective_n),
+            "residual_tstat": tstat,
+            "residual_effective_n": effective_n,
+            "residual_significant": significant,
+            "event_type": event_type,
+            "impact_direction": str(getattr(row, "impact_direction", "unknown") or "unknown"),
+            "impact_horizon": str(getattr(row, "impact_horizon", "unknown") or "unknown"),
+            "min_memory_outcome_available_date": min_date,
+            "max_memory_outcome_available_date": max_date,
+        })
+    return pd.DataFrame(rows)
 
 
 def _metric_value(metrics: pd.DataFrame, model: str, bucket: str, col: str) -> float:
@@ -239,7 +310,19 @@ def _metric_value(metrics: pd.DataFrame, model: str, bucket: str, col: str) -> f
 def _make_significant_diagnostics(pred_map: dict[str, pd.DataFrame], bucket_panel: pd.DataFrame, metrics: pd.DataFrame, horizon: int) -> pd.DataFrame:
     buckets = ["all", "event_available", "high_confidence", "directional", "abnormal", "high_quality", "low_quality_event", "non_event"]
     rows = []
-    for model_name in ["residual_memory_significant", "residual_memory_rank_overlay", "residual_memory_rank_reliable"]:
+    diagnostic_models = [
+        "residual_memory_significant",
+        "residual_memory_rank_no_gate",
+        "residual_memory_rank_stat_gate_only",
+        "residual_memory_rank_semantic_gate_only",
+        "residual_memory_rank_overlay",
+        "residual_memory_rank_reliable",
+        "residual_memory_event_type_mean",
+        "residual_memory_random_embedding",
+    ]
+    for model_name in diagnostic_models:
+        if model_name not in pred_map or "activated" not in pred_map[model_name].columns:
+            continue
         sig = pred_map[model_name].copy()
         for bucket in buckets:
             keys = bucket_panel.loc[bucket_panel[bucket], ["datetime", "instrument"]]
@@ -297,6 +380,10 @@ def main() -> int:
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--limit-days", type=int, default=None)
     ap.add_argument("--output-tag", default="")
+    ap.add_argument("--variants", default="all", help="comma-separated variant names or 'all'")
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--memory-mode", choices=["expanding", "frozen"], default="expanding")
+    ap.add_argument("--memory-cutoff", default="2023-12-31")
     args = ap.parse_args()
 
     if args.device.startswith("cuda") and not torch.cuda.is_available():
@@ -314,6 +401,9 @@ def main() -> int:
     events = _OV._prepare_events(Path(agent_cfg["paths"]["event_table"]))
     raw_memory = pd.read_parquet(agent_cfg["paths"]["memory_bank"]).copy()
     memory_bank = _attach_residual_targets(raw_memory, qlib_history, args.horizon)
+    if args.memory_mode == "frozen":
+        cutoff = pd.Timestamp(args.memory_cutoff)
+        memory_bank = memory_bank[pd.to_datetime(memory_bank["outcome_available_date"]) <= cutoff].copy()
     embedding_frame = _OV._load_embedding_frame(Path(args.embeddings))
     memory_vectors = _OV._normalised_embedding_matrix(memory_bank["event_id"], embedding_frame)
 
@@ -343,6 +433,34 @@ def main() -> int:
         min_sim=args.min_sim,
     )
     pred_map = _make_predictions(qlib, residual, high_quality_keys)
+
+    event_type_residual = _event_type_mean_residual(query, memory_bank)
+    pred_map["residual_memory_event_type_mean"] = _make_predictions(qlib, event_type_residual, high_quality_keys)["residual_memory_rank_no_gate"]
+
+    rng = np.random.default_rng(args.seed)
+    random_query_vectors = query_vectors.copy()
+    if len(random_query_vectors) > 1:
+        random_query_vectors = random_query_vectors[rng.permutation(len(random_query_vectors))]
+    elif len(random_query_vectors) == 1:
+        random_query_vectors = rng.normal(size=random_query_vectors.shape).astype(np.float32)
+        norm = np.linalg.norm(random_query_vectors, axis=1, keepdims=True)
+        random_query_vectors = random_query_vectors / np.maximum(norm, 1e-12)
+    random_residual = _batched_residual_memory(
+        query,
+        random_query_vectors,
+        memory_bank,
+        memory_vectors,
+        top_k=args.top_k,
+        batch_size=args.batch_size,
+        device=args.device,
+        min_sim=args.min_sim,
+    )
+    pred_map["residual_memory_random_embedding"] = _make_predictions(qlib, random_residual, high_quality_keys)["residual_memory_rank_reliable"]
+
+    if args.variants != "all":
+        keep = {v.strip() for v in args.variants.split(",") if v.strip()}
+        keep.add("qlib_backbone")
+        pred_map = {k: v for k, v in pred_map.items() if k in keep}
     tag = f"_{args.output_tag}" if args.output_tag else ""
     pred_dir = Path("outputs/predictions/csi300")
     for name, df in pred_map.items():
