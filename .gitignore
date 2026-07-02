@@ -8,6 +8,46 @@ venv/
 .vscode/
 .DS_Store
 *.log
+*.tar.gz
+*.zip
+*.doc
+*.docx
+
+# local model assets / checkpoints
+outputs/models/
+artifacts/
+clip-vit-base-patch32/
+bge-small-zh-v1.5/
+paraphrase-multilingual-MiniLM-L12-v2/
+paper_draft/
+chapters/
+figures/
+plan/
+refs/
+
+# heavyweight model files
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.safetensors
+*.joblib
+*.onnx
+*.h5
+*.pkl
+
+# generated results: keep only curated summary docs
+results/**
+!results/csi300/
+!results/csi300/counterfactual_proto_variant_summary.csv
+!results/csi300/counterfactual_proto_variant_summary.md
+!results/csi300/proto_qg_plus_architecture_zh.md
+!results/csi300/proto_qg_plus_innovations_zh.md
+!results/csi300/paper_experiment_suite_paper_main_h5.csv
+!results/csi300/paper_experiment_suite_paper_main_h5.md
+!results/csi300/paper_main_results_summary_zh.md
+!results/csi300/paper_tables_1_2_3_zh.md
+
 data/raw/**/*.parquet
 data/raw/**/*.csv
 data/processed/**/*.parquet

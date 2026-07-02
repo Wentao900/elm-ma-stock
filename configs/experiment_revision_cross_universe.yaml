@@ -1,0 +1,244 @@
+seed: 20260620
+horizons: [5]
+
+paths:
+  results_dir: results/{universe}
+  qlib_prediction_template: outputs/predictions/{universe}/baselines/qlib_alpha158_h{h}_s1.parquet
+  model_prediction_template: outputs/predictions/{universe}/{model}_h{h}_reviewer_frozen2024.parquet
+  calibration_prediction_template: outputs/predictions/{universe}/residual_memory_rank_reliable_h{h}_reliable_2021_2024.parquet
+  price_features: data/processed/alpha158_like_{universe}.parquet
+  chart_embeddings_template: artifacts/universe_expansion/chart_embeddings_{universe}_h{h}.parquet
+
+models:
+  base: qlib_alpha158
+  variants:
+    residual_memory_rank_reliable: current reliable binary overlay
+    residual_memory_rank_no_gate: no gate overlay
+    residual_memory_rank_stat_gate_only: stat gate only
+    residual_memory_rank_semantic_gate_only: semantic gate only
+    residual_memory_event_type_mean: event type mean
+    residual_memory_random_embedding: random embedding placebo
+
+splits:
+  train_end: '2022-12-31'
+  validation_start: '2023-01-01'
+  validation_end: '2023-12-31'
+  final_test_start: '2024-01-01'
+  final_test_end: '2024-12-31'
+  frozen_memory_cutoff: '2023-12-31'
+
+walk_forward:
+  purge_days: 5
+  embargo_days: 5
+  folds:
+    - name: wf_2022h2
+      train_end: '2021-12-31'
+      validation_start: '2022-01-01'
+      validation_end: '2022-06-30'
+      test_start: '2022-07-01'
+      test_end: '2022-12-31'
+    - name: wf_2023h1
+      train_end: '2022-06-30'
+      validation_start: '2022-07-01'
+      validation_end: '2022-12-31'
+      test_start: '2023-01-01'
+      test_end: '2023-06-30'
+    - name: wf_2023h2
+      train_end: '2022-12-31'
+      validation_start: '2023-01-01'
+      validation_end: '2023-06-30'
+      test_start: '2023-07-01'
+      test_end: '2023-12-31'
+    - name: wf_2024h1
+      train_end: '2023-06-30'
+      validation_start: '2023-07-01'
+      validation_end: '2023-12-31'
+      test_start: '2024-01-01'
+      test_end: '2024-06-30'
+    - name: wf_2024h2
+      train_end: '2023-12-31'
+      validation_start: '2024-01-01'
+      validation_end: '2024-06-30'
+      test_start: '2024-07-01'
+      test_end: '2024-12-31'
+
+rankic:
+  min_rows: 3
+  min_days: 3
+  newey_west_lag: null
+  block_size: null
+  bootstrap_samples: 500
+  permutations: 500
+
+continuous_gate:
+  tiered:
+    strong_lambda: 1.0
+    medium_lambda: 0.5
+    weak_lambda: 0.0
+    strong_abs_tstat: 2.5
+    strong_confidence: 0.30
+    medium_abs_tstat: 1.5
+    medium_confidence: 0.15
+    min_effective_n: 3.0
+
+hierarchical_trust:
+  levels:
+    - []
+    - [event_type]
+    - [event_type, impact_horizon]
+    - [event_type, impact_horizon, impact_direction]
+  shrinkage: [300.0, 150.0, 75.0, 35.0]
+  neutral_trust: 0.5
+  utility: direction_correct
+
+anti_harm_gate:
+  min_train_rows: 100
+  max_iter: 1000
+  neutral_harm_probability: 0.5
+
+generalized_gate:
+  use_hierarchical_trust: true
+  use_anti_harm: true
+  min_lambda: 0.0
+  max_lambda: 1.0
+
+residual_calibration:
+  min_train_rows: 20
+  ridge_alpha: 1.0
+  ranker:
+    enabled: true
+    min_train_rows: 100
+    n_estimators: 100
+    learning_rate: 0.05
+    num_leaves: 15
+    min_child_samples: 20
+  event_type_scaling:
+    min_rows_per_type: 10
+    clip_min: -1.0
+    clip_max: 1.0
+
+abnormal_shock:
+  abs_return_quantile: 0.90
+  residual_quantile: 0.90
+  top_k_fracs: [0.05, 0.10]
+
+portfolio:
+  costs_bps: [0, 10, 50]
+  n_groups: 5
+  min_rows_per_day: 4
+
+price_lambdamart:
+  n_estimators: 200
+  learning_rate: 0.03
+  num_leaves: 31
+  min_child_samples: 50
+  subsample: 0.9
+  colsample_bytree: 0.9
+
+deep_backbone:
+  model: tcn
+  seq_len: 30
+  hidden_dim: 128
+  num_blocks: 4
+  kernel_size: 3
+  dropout: 0.2
+  batch_size: 2048
+  max_epochs: 30
+  patience: 5
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  gradient_clip: 1.0
+  mixed_precision: true
+  num_workers: 4
+  device: cuda
+  compile: false
+
+residual_rank_tcn:
+  model: tcn
+  residual_target: rank_diff
+  seq_len: 30
+  hidden_dim: 128
+  num_blocks: 4
+  kernel_size: 3
+  dropout: 0.2
+  batch_size: 2048
+  max_dates_per_batch: 2
+  max_names_per_date: 512
+  pair_sample_size: 4096
+  max_epochs: 30
+  patience: 5
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  gradient_clip: 1.0
+  mixed_precision: true
+  num_workers: 0
+  device: cuda
+  compile: false
+  huber_weight: 0.2
+  lambda_grid: [0.0, 0.05, 0.10, 0.15, 0.20]
+  default_lambda: 0.10
+  min_validation_days: 20
+  residual_shrinkage:
+    enabled: true
+    confidence_floor: 0.0
+    confidence_power: 1.0
+    tstat_scale: 2.5
+    n_matches_scale: 3.0
+    min_weight: 0.0
+  scoped_variants:
+    - model_name: residual_rank_tcn_event_only
+      selection_scope: scope_event
+      activation_scope: scope_event
+    - model_name: residual_rank_tcn_earnings_only
+      selection_scope: scope_earnings
+      activation_scope: scope_earnings
+
+residual_rank_deep:
+  backbone: tcn
+  context_features: event_memory
+  curriculum: plain
+  horizons: [1, 5, 10]
+  batch_size: 4096
+  max_dates_per_batch: 4
+  max_names_per_date: 1024
+  pair_sample_size: 8192
+  mixed_precision: true
+  compile: true
+  variant_specs:
+    - model_name: residual_rank_tcn_price_only
+      selection_scope: null
+      activation_scope: null
+    - model_name: residual_rank_tcn_event_memory
+      selection_scope: null
+      activation_scope: null
+  patch_len: 6
+  stride: 3
+  d_model: 128
+  n_heads: 4
+  n_layers: 2
+  d_ff: 256
+  chart_encoder:
+    enabled: false
+    image_size: 64
+    candles: 30
+    include_volume: true
+    include_ma: true
+    encoder_name: deterministic_pgm_encoder
+    frozen: true
+    embedding_dim: 32
+    cache_dir: artifacts/chart_cache
+
+router_specialist:
+  min_train_rows: 200
+  max_iter: 1000
+  cap: 0.05
+  fallback_probability: 0.0
+  event_only: true
+
+reliability_diagnostics:
+  bins: 10
+
+audits:
+  memory_mode: frozen
+  memory_cutoff: '2023-12-31'
+  fail_on_audit_failure: false
