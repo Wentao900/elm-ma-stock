@@ -1,0 +1,12 @@
+sector_map_file: "data/processed/csi300_sector_map.csv"
+active_sectors: []
+
+sector_exposure_caps:
+  default: 0.35
+
+benchmark:
+  symbol: "sh000300"
+
+unknown_policy:
+  max_unknown_symbol_share: 0.05
+  max_unknown_obs_share: 0.02

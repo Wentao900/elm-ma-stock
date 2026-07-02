@@ -15,7 +15,8 @@ error_log:  "data/cache/csi300/llm_errors.jsonl"
 
 response_format: "json_object"
 allow_rule_fallback: true
-max_workers: 12
+max_inflight: 16
+max_workers: 16
 
 # Title-keyword fast path for cninfo — skips ~60% of LLM calls (see cninfo_fast_structurer.py).
 hybrid_cninfo_rules: true

@@ -17,14 +17,14 @@ max_tokens: 512
 request_timeout: 90
 max_retries: 3
 retry_backoff: 2.0
-max_inflight: 8
+max_inflight: 16
 
 cache_path: "data/cache/csi300/llm_event_structured.jsonl"
 error_log:  "data/cache/csi300/llm_errors.jsonl"
 
 response_format: "json_object"
 allow_rule_fallback: true
-max_workers: 12
+max_workers: 16
 hybrid_cninfo_rules: true
 
 prompt:

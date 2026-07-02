@@ -39,20 +39,7 @@ LAG_TO_HORIZON_DAYS: Dict[str, float] = {
 }
 
 
-def derive_lag_label_from_realised(realised: Dict[str, float],
-                                   noise_floor: float = 0.005) -> str:
-    """Pick the horizon at which |realised_ret_<h>d| is largest.
-
-    `realised` should map e.g. {1: 0.003, 3: 0.012, 5: -0.001, 10: 0.024}.
-    Returns 'unclear' when all returns are below `noise_floor`.
-    """
-    if not realised:
-        return "unclear"
-    by_abs = sorted(realised.items(), key=lambda kv: abs(kv[1]) if pd.notna(kv[1]) else -1.0,
-                    reverse=True)
-    h, r = by_abs[0]
-    if not np.isfinite(r) or abs(r) < noise_floor:
-        return "unclear"
+def _horizon_to_label(h: int | float) -> str:
     if h <= 1:
         return "intraday"
     if h <= 3:
@@ -60,6 +47,47 @@ def derive_lag_label_from_realised(realised: Dict[str, float],
     if h <= 10:
         return "mid_4_10d"
     return "long_10d_plus"
+
+
+def derive_lag_label_from_realised(realised: Dict[str, float],
+                                   noise_floor: float = 0.005,
+                                   dominance_margin: float = 0.0,
+                                   ambiguous_policy: str = "unclear") -> str:
+    """Pick the dominant realised horizon, with optional ambiguity filtering."""
+    if not realised:
+        return "unclear"
+    clean = [(h, float(r)) for h, r in realised.items() if pd.notna(r) and np.isfinite(float(r))]
+    if not clean:
+        return "unclear"
+    by_abs = sorted(clean, key=lambda kv: abs(kv[1]), reverse=True)
+    h, r = by_abs[0]
+    top_abs = abs(r)
+    if top_abs < noise_floor:
+        return "unclear"
+    if len(by_abs) > 1 and dominance_margin > 0:
+        second_abs = abs(by_abs[1][1])
+        dominance = (top_abs - second_abs) / max(top_abs, 1e-12)
+        if dominance < dominance_margin:
+            return ambiguous_policy if ambiguous_policy in LAG_LABELS else "unclear"
+    return _horizon_to_label(h)
+
+
+def derive_lag_soft_label_from_realised(realised: Dict[str, float],
+                                        noise_floor: float = 0.005,
+                                        temperature: float = 0.01) -> Dict[str, float]:
+    clean = [(h, abs(float(r))) for h, r in realised.items() if pd.notna(r) and np.isfinite(float(r))]
+    probs = {label: 0.0 for label in LAG_LABELS}
+    if not clean or max(v for _, v in clean) < noise_floor:
+        probs["unclear"] = 1.0
+        return probs
+    temp = max(float(temperature), 1e-9)
+    logits = np.array([v / temp for _, v in clean], dtype=float)
+    logits -= logits.max()
+    weights = np.exp(logits)
+    weights /= max(float(weights.sum()), 1e-12)
+    for (h, _), w in zip(clean, weights):
+        probs[_horizon_to_label(h)] += float(w)
+    return probs
 
 
 _EVENT_TYPE_LIST = [
@@ -97,8 +125,11 @@ class LagClassifierConfig:
     subsample: float = 0.8
     colsample_bytree: float = 0.8
     random_state: int = 42
+    device_type: str = "cpu"
     horizons: List[int] = field(default_factory=lambda: [1, 3, 5, 10])
     noise_floor: float = 0.005
+    dominance_margin: float = 0.0
+    ambiguous_policy: str = "unclear"
 
 
 class LagClassifier:
@@ -121,6 +152,7 @@ class LagClassifier:
             subsample=cfg.subsample,
             colsample_bytree=cfg.colsample_bytree,
             random_state=cfg.random_state,
+            device_type=cfg.device_type,
             objective="multiclass",
             num_class=len(self._classes),
             verbosity=-1,
@@ -143,7 +175,12 @@ class LagClassifier:
         labels: List[str] = []
         for _, row in memory_bank.iterrows():
             realised = {h: float(row.get(c, np.nan)) for h, c in realised_cols.items()}
-            labels.append(derive_lag_label_from_realised(realised, self.config.noise_floor))
+            labels.append(derive_lag_label_from_realised(
+                realised,
+                noise_floor=self.config.noise_floor,
+                dominance_margin=self.config.dominance_margin,
+                ambiguous_policy=self.config.ambiguous_policy,
+            ))
 
         feats = featurise(memory_bank)
         self._feature_columns = list(feats.columns)

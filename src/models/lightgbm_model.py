@@ -9,6 +9,7 @@ Reference:
 from __future__ import annotations
 
 import os
+import warnings
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -27,13 +28,26 @@ class LightGBMModel:
             eval_set: Optional[tuple] = None,
             categorical_feature: Optional[Sequence[str]] = None) -> "LightGBMModel":
         from lightgbm import LGBMRegressor  # type: ignore
-        self._model = LGBMRegressor(**self.params)
+        from lightgbm.basic import LightGBMError  # type: ignore
+
         fit_kwargs: dict = {}
         if eval_set is not None:
             fit_kwargs["eval_set"] = [eval_set]
         if categorical_feature is not None:
             fit_kwargs["categorical_feature"] = list(categorical_feature)
-        self._model.fit(X[self.feature_columns], y, **fit_kwargs)
+
+        params = dict(self.params)
+        self._model = LGBMRegressor(**params)
+        try:
+            self._model.fit(X[self.feature_columns], y, **fit_kwargs)
+        except LightGBMError as exc:
+            if "No OpenCL device found" not in str(exc) or params.get("device_type") != "gpu":
+                raise
+            warnings.warn("LightGBM GPU requested but no OpenCL device was found; retrying on CPU.", RuntimeWarning)
+            params["device_type"] = "cpu"
+            self.params = params
+            self._model = LGBMRegressor(**params)
+            self._model.fit(X[self.feature_columns], y, **fit_kwargs)
         return self
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:

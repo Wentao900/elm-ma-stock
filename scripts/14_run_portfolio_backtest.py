@@ -30,6 +30,25 @@ from src.utils import ensure_dir, get_logger, load_yaml, save_parquet
 log = get_logger("scripts.14_run_portfolio_backtest")
 
 
+def _sector_coverage(pred_df: pd.DataFrame, sec_map: dict[str, str]) -> dict:
+    instruments = pred_df["instrument"].astype(str)
+    unique_symbols = sorted(instruments.unique().tolist())
+    mapped_symbols = [s for s in unique_symbols if sec_map.get(s, "unknown") != "unknown"]
+    unknown_symbols = [s for s in unique_symbols if sec_map.get(s, "unknown") == "unknown"]
+    unknown_obs = instruments.map(lambda s: sec_map.get(s, "unknown") == "unknown").sum()
+    total_obs = len(pred_df)
+    return {
+        "total_symbols": len(unique_symbols),
+        "mapped_symbols": len(mapped_symbols),
+        "unknown_symbols": len(unknown_symbols),
+        "unknown_symbol_share": len(unknown_symbols) / len(unique_symbols) if unique_symbols else 0.0,
+        "total_observations": int(total_obs),
+        "unknown_observations": int(unknown_obs),
+        "unknown_obs_share": float(unknown_obs / total_obs) if total_obs else 0.0,
+        "unknown_symbol_list": unknown_symbols,
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/backtest.yaml")
@@ -39,17 +58,42 @@ def main() -> int:
     ap.add_argument("--mode", default="long_short", choices=["long_only", "long_short"])
     ap.add_argument("--name", default=None,
                     help="run name (default: prediction-file stem)")
+    ap.add_argument("--allow-unknown-sector", action="store_true",
+                    help="allow sector coverage below universe unknown_policy thresholds")
     args = ap.parse_args()
 
     bt_cfg = load_yaml(args.config)
     pred_df = pd.read_parquet(args.prediction)
     run_name = args.name or Path(args.prediction).stem
 
+    universe_cfg = load_yaml(args.universe)
     universe = load_universe(args.universe)
     sec_map  = sector_map(universe)
     caps     = sector_caps(args.universe)
     log.info("portfolio universe: %d symbols across %d sectors",
              len(universe), len(set(sec_map.values())))
+
+    coverage = _sector_coverage(pred_df, sec_map)
+    coverage_path = Path("outputs/metrics") / f"portfolio_{run_name}__{args.mode}__sector_coverage.json"
+    ensure_dir(coverage_path)
+    with open(coverage_path, "w", encoding="utf-8") as f:
+        json.dump(coverage, f, ensure_ascii=False, indent=2)
+    log.info("sector coverage: mapped=%d/%d unknown_obs=%.2f%%",
+             coverage["mapped_symbols"], coverage["total_symbols"], coverage["unknown_obs_share"] * 100.0)
+    policy = universe_cfg.get("unknown_policy", {}) if isinstance(universe_cfg, dict) else {}
+    max_symbol_share = float(policy.get("max_unknown_symbol_share", 1.0))
+    max_obs_share = float(policy.get("max_unknown_obs_share", 1.0))
+    if not args.allow_unknown_sector and (
+        coverage["unknown_symbol_share"] > max_symbol_share
+        or coverage["unknown_obs_share"] > max_obs_share
+    ):
+        log.error(
+            "sector coverage below threshold: unknown_symbol_share=%.2f%% unknown_obs_share=%.2f%%; see %s",
+            coverage["unknown_symbol_share"] * 100.0,
+            coverage["unknown_obs_share"] * 100.0,
+            coverage_path,
+        )
+        return 2
 
     cfg = PortfolioConfig(
         shift_bars=bt_cfg["shift_bars"],

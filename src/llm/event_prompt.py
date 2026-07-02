@@ -55,7 +55,16 @@ USER_TEMPLATE_ZH = """请阅读以下新闻并输出 JSON。
   "confidence": <0~1 浮点>,
   "affected_entities": ["..."],
   "evidence_span": "<最能支撑判断的原文片段, <= 120 字>",
-  "uncertainty_reason": "<若无可填空字符串>"
+  "uncertainty_reason": "<若无可填空字符串>",
+  "evidence_chain": [
+    {{
+      "claim": "<由原文支持的一条结构化判断>",
+      "source_span": "<必须来自标题或正文的原文片段, <= 120 字>",
+      "supports": "<event_type | impact_direction | impact_horizon | relevance | importance | uncertainty>"
+    }}
+  ],
+  "causal_rationale": "<一句话说明该事件为何可能影响市场理解；禁止预测收益或给交易建议>",
+  "evidence_coverage_score": <0~1 浮点，证据越直接越高>
 }}"""
 
 

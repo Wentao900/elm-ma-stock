@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from threading import Lock
 from typing import Iterable, List, Optional
 
 import pandas as pd
@@ -26,6 +27,8 @@ os.environ.setdefault("no_proxy", "*")
 from ..utils.logger import get_logger
 
 logger = get_logger("elm_ma.data.fetch")
+_eastmoney_disabled = False
+_eastmoney_lock = Lock()
 
 
 def _try_import_akshare():
@@ -85,17 +88,28 @@ def _normalise_ohlcv(df: pd.DataFrame, sym: str) -> pd.DataFrame:
 def _fetch_one_symbol(sym: str, start: str, end: str, start_compact: str,
                       end_compact: str, adjust: str, retries: int,
                       sleep_seconds: float) -> Optional[pd.DataFrame]:
+    global _eastmoney_disabled
+
     ak = _try_import_akshare()
     raw = None
     source = "em"
-    for attempt in range(1, retries + 2):
-        try:
-            raw = _fetch_one_em(ak, sym, start_compact, end_compact, adjust)
-            if raw is not None and not raw.empty:
-                break
-        except Exception as exc:
-            logger.warning("eastmoney fetch failed for %s (attempt %d): %s", sym, attempt, exc)
-            time.sleep(sleep_seconds * attempt)
+    with _eastmoney_lock:
+        eastmoney_enabled = not _eastmoney_disabled
+    if eastmoney_enabled:
+        for attempt in range(1, retries + 2):
+            try:
+                raw = _fetch_one_em(ak, sym, start_compact, end_compact, adjust)
+                if raw is not None and not raw.empty:
+                    break
+            except Exception as exc:
+                logger.warning("eastmoney fetch failed for %s (attempt %d): %s", sym, attempt, exc)
+                if attempt <= retries:
+                    time.sleep(sleep_seconds * attempt)
+        if raw is None or raw.empty:
+            with _eastmoney_lock:
+                if not _eastmoney_disabled:
+                    logger.warning("eastmoney unavailable; using tencent fallback for remaining symbols")
+                _eastmoney_disabled = True
     if raw is None or raw.empty:
         source = "tx"
         for attempt in range(1, retries + 2):
@@ -105,7 +119,8 @@ def _fetch_one_symbol(sym: str, start: str, end: str, start_compact: str,
                     break
             except Exception as exc:
                 logger.warning("tencent fetch failed for %s (attempt %d): %s", sym, attempt, exc)
-                time.sleep(sleep_seconds * attempt)
+                if attempt <= retries:
+                    time.sleep(sleep_seconds * attempt)
     if raw is None or raw.empty:
         logger.warning("no price data for %s after em+tx fallbacks", sym)
         return None

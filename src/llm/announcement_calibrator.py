@@ -73,6 +73,10 @@ def calibrate_event_table(events: pd.DataFrame,
             if cur < floor:
                 df.at[df.index[i], col] = floor
                 n_boosted += 1
+        if "evidence_coverage_score" not in df.columns:
+            df["evidence_coverage_score"] = 0.0
+        cur_cov = float(df.at[df.index[i], "evidence_coverage_score"] or 0.0)
+        df.at[df.index[i], "evidence_coverage_score"] = max(cur_cov, min(conf_f, 0.9))
     df.attrs["calibrator_stats"] = {"n_fixed_type": n_fixed_type, "n_boosted": n_boosted}
     if "title" in df.columns:
         df = df.drop(columns=["title"])
